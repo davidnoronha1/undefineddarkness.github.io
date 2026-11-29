@@ -36,7 +36,7 @@ if command -v highlight &> /dev/null; then
 fi
 
 slugify () {
-    echo "$1" | iconv -c -t ascii//TRANSLIT | sed -E 's/[~^]+//g' | sed -E 's/[^a-zA-Z0-9]+/-/g' | sed -E 's/^-+|-+$//g' | tr A-Z a-z
+    echo "$1" | (iconv -c -t ascii//TRANSLIT 2>/dev/null || iconv -c -t ascii 2>/dev/null || cat) | sed -E 's/[~^]+//g' | sed -E 's/[^a-zA-Z0-9]+/-/g' | sed -E 's/^-+|-+$//g' | tr '[:upper:]' '[:lower:]'
 }
 
 # Renders \(...\) inline math spans (standard TeX inline delimiter) on a

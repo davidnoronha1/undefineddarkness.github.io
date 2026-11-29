@@ -84,11 +84,13 @@ def should_skip(path: Path, source_root: Path) -> bool:
     return False
 
 
-# avifenc only reads these directly, trusting the extension (.jfif is just
-# a JPEG under a different extension, and it accepts it fine); anything
-# else (webp, gif, bmp, tiff) is bridged through ImageMagick first, which
-# preserves alpha by producing an intermediate PNG.
-AVIFENC_NATIVE_EXTS = {".png", ".jpg", ".jpeg", ".jfif"}
+# JPEGs can't carry alpha, so they skip the alpha-plane split below.
+OPAQUE_IMAGE_EXTS = {".jpg", ".jpeg", ".jfif"}
+
+# Roughly what `avifenc -q 70 -s 6` used to produce: avifenc maps quality
+# 70 to quantizer (100-70)*63/100 ≈ 19 on libaom, speed 6.
+AVIF_CRF = "19"
+AVIF_CPU_USED = "6"
 
 
 def _run(cmd: list[str]) -> subprocess.CompletedProcess:
@@ -96,6 +98,9 @@ def _run(cmd: list[str]) -> subprocess.CompletedProcess:
 
 
 def convert_to_avif(src: Path, dest: Path) -> bool:
+    """Encode the first frame of any image ffmpeg can decode to a still
+    AVIF via libaom (the same encoder avifenc used), preserving alpha by
+    muxing it as a second, auxiliary AV1 plane."""
     dest.parent.mkdir(parents=True, exist_ok=True)
     ext = src.suffix.lower()
 
@@ -104,30 +109,29 @@ def convert_to_avif(src: Path, dest: Path) -> bool:
         shutil.copy2(src, dest)
         return True
 
-    bridge_png: Path | None = None
-    input_path = src
-    if ext not in AVIFENC_NATIVE_EXTS:
-        bridge_png = dest.with_name(dest.stem + ".bridge.png")
-        result = _run(["convert", str(src), str(bridge_png)])
-        if result.returncode != 0 or not bridge_png.exists():
-            print(f"Error bridging {src} to PNG: {result.stderr.decode(errors='replace').strip()}", file=sys.stderr)
-            return False
-        input_path = bridge_png
+    if ext in OPAQUE_IMAGE_EXTS:
+        graph = ["-vf", "format=yuv444p", "-map", "0:v:0"]
+    else:
+        graph = [
+            "-filter_complex",
+            "[0:v:0]format=yuva444p,split[main][a];[a]alphaextract[alpha]",
+            "-map", "[main]", "-map", "[alpha]",
+        ]
 
-    try:
-        result = _run([
-            "avifenc",
-            "-q", "70",
-            "-s", "6",
-            str(input_path), str(dest),
-        ])
-        if result.returncode != 0 or not dest.exists():
-            print(f"Error converting {src}: {result.stderr.decode(errors='replace').strip()}", file=sys.stderr)
-            return False
-        return True
-    finally:
-        if bridge_png is not None and bridge_png.exists():
-            bridge_png.unlink()
+    result = _run([
+        "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+        "-i", str(src), *graph,
+        "-frames:v", "1", "-still-picture", "1",
+        "-c:v", "libaom-av1", "-crf", AVIF_CRF, "-b:v", "0",
+        "-cpu-used", AVIF_CPU_USED, "-row-mt", "1",
+        "-f", "avif", str(dest),
+    ])
+    if result.returncode != 0 or not dest.exists():
+        print(f"Error converting {src}: {result.stderr.decode(errors='replace').strip()}", file=sys.stderr)
+        if dest.exists():
+            dest.unlink()
+        return False
+    return True
 
 
 def human_size(num_bytes: int) -> str:

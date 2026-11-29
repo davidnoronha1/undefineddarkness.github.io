@@ -22,6 +22,13 @@
 	<meta name="msapplication-TileImage" content="/assets/favicon-144x144-b777144398.avif">
 	<link rel="stylesheet" href="/assets/styles.css">
 	<style>
+		.portfolio-footer {
+			flex-wrap: wrap;
+			gap: 0.5em 1em;
+			margin-right: 5vw;
+			padding-bottom: 2em;
+		}
+
 		.experiments-grid {
 			display: grid;
 			grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
@@ -473,8 +480,10 @@
 		</div>
 	</article>
 
-	<footer>
-		<a href="/">← Back to home</a> · <a href="/experiments/index.html">Full Project Listing</a>
+	<footer class="portfolio-footer">
+		<a href="/">← Back to home</a>
+		<span aria-hidden="true">·</span>
+		<a href="/experiments/index.html">Full Project Listing</a>
 	</footer>
 
 	<script defer src="/assets/model-viewer.js" type="module"></script>

@@ -58,7 +58,7 @@ clean_markup() {
 }
 
 slugify() {
-	echo "$1" | iconv -c -t ascii//TRANSLIT | sed -E 's/[~^]+//g' | sed -E 's/[^a-zA-Z0-9]+/-/g' | sed -E 's/^-+|-+$//g' | tr A-Z a-z
+	echo "$1" | (iconv -c -t ascii//TRANSLIT 2>/dev/null || iconv -c -t ascii 2>/dev/null || cat) | sed -E 's/[~^]+//g' | sed -E 's/[^a-zA-Z0-9]+/-/g' | sed -E 's/^-+|-+$//g' | tr '[:upper:]' '[:lower:]'
 }
 
 base_url="https://nes.is-a.dev/"
@@ -470,7 +470,7 @@ case "${1:-}" in
 "quiet")
 	;;
 "live")
-	./.tooling/hs.py --ui
+	uv run ./.tooling/hs.py --ui
 	exit
 	;;
 esac
@@ -534,7 +534,7 @@ make -s -C ./assets_src build-regen
 # verbatim by build_html (which never got any asset resolution before) and
 # experiments/, hand-written static HTML that ./generate never builds into
 # out/ at all but still hardcodes /assets/... references.
-./.tooling/assets.py sync "$output_dir" experiments
+uv run ./.tooling/assets.py sync "$output_dir" experiments
 
 
 exit

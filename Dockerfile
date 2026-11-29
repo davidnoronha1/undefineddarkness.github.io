@@ -2,28 +2,18 @@ FROM ghcr.io/astral-sh/uv:debian-slim
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     bash \
-    curl \
-    imagemagick \
     highlight \
     gnuplot-nox \
-    perl \
-    fontforge-nox \
     make \
     ca-certificates \
-    unzip \
-    libavif-bin \
     jq \
     python3 \
     dos2unix \
-    ffmpeg \
     && rm -rf /var/lib/apt/lists/*
 
-RUN curl -fsSL https://bun.sh/install | bash
-ENV PATH="/root/.bun/bin:${PATH}"
+COPY --from=mwader/static-ffmpeg:latest /ffmpeg /usr/local/bin/ffmpeg
+COPY --from=oven/bun:debian /usr/local/bin/bun /usr/local/bin/bun
+# bunx is just bun invoked under another name; the oven/bun image ships it as a symlink
+RUN ln -s /usr/local/bin/bun /usr/local/bin/bunx
 
 WORKDIR /app
-
-# Pre-warm Bun's download cache so the first bun install on container start is fast.
-# The actual node_modules are created at runtime (bind-mount replaces /app).
-COPY package.json bun.lock ./
-RUN bun install

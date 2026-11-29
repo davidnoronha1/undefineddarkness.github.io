@@ -23,14 +23,12 @@ Everything goes through `./generate`, which — when run *outside* Docker — tr
 
 `Dockerfile` is based on `ghcr.io/astral-sh/uv:debian-slim` (so `uv`/`uv run` is always available for the `.tooling/*.py` scripts, each of which is a PEP 723 inline-metadata script run via `uv run --script`). Installed on top:
 
-- `bash`, `make`, `perl` — the actual build pipeline is bash + perl regex, not a JS toolchain
-- `bun` (installed via the official install script, not apt) — used for the TS asset bundling (`bun build`), running `postcss`/`html-minifier-terser` via `bunx`, and as `node_runner` fallback in `generate`
-- `imagemagick` — raster image processing
-- `libavif-bin` — AVIF transcoding for images (`assets.py`'s image pipeline hashes + converts raster assets to `.avif`)
+- `bash`, `make` (and `perl`, provided by `perl-base` in Debian) — the actual build pipeline is bash + perl regex, not a JS toolchain
+- `bun` (copied from official `oven/bun:debian` image, plus a `bunx` -> `bun` symlink) — used for the TS asset bundling (`bun build`), running `postcss`/`html-minifier-terser` via `bunx`, and as `node_runner` fallback in `generate`
+- `ffmpeg` (copied as a static binary from `mwader/static-ffmpeg:latest`) — used by `assets.py` for both AV1/Opus video transcoding and still-image AVIF encoding (libaom, alpha kept as an auxiliary plane), without dragging in Mesa/LLVM. No ImageMagick/avifenc: ffmpeg covers both
 - `gnuplot-nox` — renders `#GNUPLOT`/`#CHART` directives (including the octant/braille terminal-text charts)
 - `highlight` — server-side syntax highlighting for fenced code blocks (falls back to a dummy/CDN highlight.js path if unavailable, see `.tooling/initial.sh`)
-- `fontforge-nox` — font manipulation/subsetting for custom glyph work (e.g. the octant font used by `ascii-model-viewer`)
-- `jq`, `curl`, `unzip`, `ca-certificates` — general scripting/fetch utilities
+- `jq`, `ca-certificates` — general scripting utilities
 - `python3` — python3 stdlib is what most `.tooling/*.py` scripts actually need; `uv run` handles any extra deps per-script
 - `dos2unix` — used by `./generate winfix`
 
