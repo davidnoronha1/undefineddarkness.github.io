@@ -1,15 +1,19 @@
-# Optional: zero-setup fallback for machines without uv. Image → AVIF
-# transcoding runs on Pillow (a uv-managed dep), so the only external tool
-# the build really needs is ffmpeg, and that's just for raw video.
 FROM ghcr.io/astral-sh/uv:debian-slim
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    bash git curl ca-certificates unzip ffmpeg dos2unix python3 \
+    bash \
+    highlight \
+    gnuplot-nox \
+    make \
+    ca-certificates \
+    jq \
+    python3 \
+    dos2unix \
     && rm -rf /var/lib/apt/lists/*
 
-RUN curl -fsSL https://bun.sh/install | bash
-ENV PATH="/root/.bun/bin:${PATH}"
+COPY --from=mwader/static-ffmpeg:latest /ffmpeg /usr/local/bin/ffmpeg
+COPY --from=oven/bun:debian /usr/local/bin/bun /usr/local/bin/bun
+# bunx is just bun invoked under another name; the oven/bun image ships it as a symlink
+RUN ln -s /usr/local/bin/bun /usr/local/bin/bunx
 
 WORKDIR /app
-COPY package.json bun.lock ./
-RUN bun install
