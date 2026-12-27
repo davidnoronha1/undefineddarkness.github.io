@@ -268,7 +268,7 @@
     },
     {
       "name": "undefineddarkness.github.io",
-      "description": "A personal publishing site with a custom shell-based static-site generator, document markup, and live rebuilding.",
+      "description": "A personal publishing site with a custom Python static-site generator, document markup, and live rebuilding.",
       "category": "Developer Tools",
       "url": "https://github.com/davidnoronha1/undefineddarkness.github.io",
       "language": "HTML",
