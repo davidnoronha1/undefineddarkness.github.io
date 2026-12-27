@@ -1,0 +1,2411 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bit2Font: Bitmap Font Converter (.woff2 / .otf / .otb)</title>
+<meta name="description" content="Convert BDF, PCF, and OTB bitmap fonts to WOFF2, OTF, and OTB in your browser.">
+<link rel="canonical" href="https://nes.is-a.dev/experiments/bit2font/index.html">
+<link rel="icon" href="/favicon.png">
+<meta property="og:title" content="Bit2Font">
+<meta property="og:description" content="Convert BDF, PCF, and OTB bitmap fonts to WOFF2, OTF, and OTB in your browser.">
+<meta property="og:url" content="https://nes.is-a.dev/experiments/bit2font/index.html">
+<link rel="stylesheet" href="/assets/styles.css" />
+<style>
+/* The site keeps Markdown line breaks in articles; this page is hand-written HTML. */
+article p, article li { white-space: normal; }
+textarea { width: 100%; max-width: 100%; }
+</style>
+<script src="https://cdn.jsdelivr.net/npm/opentype.js@1.3.4/dist/opentype.min.js" defer></script>
+</head>
+<body>
+<nav><a href="/">nes</a><a href="/out/about.html">about</a><a href="/portfolio.html">portfolio</a><a href="/experiments/index.html">projects</a></nav>
+  <header>
+    <h1>Bit2Font</h1>
+    <p>
+      Convert bitmap fonts (<code>.bdf</code>, <code>.pcf</code>, <code>.pcf.gz</code>, <code>.otb</code>,
+      <code>.tar.gz</code>) into web-ready <code>.woff2</code>, scalable <code>.otf</code>, and Linux
+      <code>.otb</code> files. Everything runs in your browser, and your font is never uploaded.
+    </p>
+    <nav aria-label="On this page">
+      <ul>
+        <li><a href="#convert">Convert a font</a></li>
+        <li><a href="#website">Use the font on a website</a></li>
+        <li><a href="#linux">Use the font on Linux</a></li>
+        <li><a href="#how-it-works">How it works</a></li>
+      </ul>
+    </nav>
+  </header>
+
+  <main>
+    <!-- The converter and both setup guides are rendered here by the script below. -->
+    <div id="app"></div>
+    <noscript><p>The converter needs JavaScript. The explanation below works without it.</p></noscript>
+
+    <article id="how-it-works" aria-labelledby="how-heading">
+      <header>
+        <h2 id="how-heading">How it works</h2>
+        <p>
+          A bitmap font stores every character as a small grid of on and off pixels. Browsers cannot use such files:
+          they do not read <code>.bdf</code> or <code>.pcf</code> at all, and they expect web fonts to describe
+          characters as shapes. They also offer no built-in way to create a <code>.woff2</code> file. Bit2Font fills
+          both gaps. It turns the pixels into shapes that look identical at the right size, then compresses the result
+          with the same encoder that Google publishes for WOFF2.
+        </p>
+      </header>
+
+      <section aria-labelledby="overview-heading">
+        <h3 id="overview-heading">The short version</h3>
+        <ol>
+          <li><strong>Unpack</strong> the file if it is compressed or archived.</li>
+          <li><strong>Parse</strong> it into a list of glyphs, whatever format it came in.</li>
+          <li><strong>Trace</strong> the pixels of each glyph into polygons.</li>
+          <li><strong>Build</strong> a scalable <code>.otf</code> font from the polygons, and a bitmap <code>.otb</code> font from the original pixels.</li>
+          <li><strong>Compress</strong> the <code>.otf</code> into a <code>.woff2</code>.</li>
+        </ol>
+        <figure id="figure-pipeline">
+          <svg role="img" aria-labelledby="figure-pipeline-title figure-pipeline-desc" width="640" height="560" viewBox="0 0 640 560" font-size="14" fill="currentColor">
+            <title id="figure-pipeline-title">The conversion pipeline</title>
+            <desc id="figure-pipeline-desc">A file is unpacked and parsed into one shared list of glyphs. The list goes two ways: its pixels are traced into outlines to make an OTF, which is compressed into a WOFF2, and its pixels are packed directly into an OTB.</desc>
+            <defs>
+              <marker id="figure-pipeline-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+                <path d="M0 0L10 5L0 10Z" fill="currentColor" />
+              </marker>
+            </defs>
+            <rect x="190" y="10" width="260" height="50" fill="none" stroke="currentColor" />
+            <text x="320" y="30" text-anchor="middle" font-weight="bold">Your font file</text>
+            <text x="320" y="49" text-anchor="middle" font-size="12">.bdf .pcf .otb .gz .tar</text>
+            <line x1="320" y1="60" x2="320" y2="88" stroke="currentColor" marker-end="url(#figure-pipeline-arrow)" />
+            <rect x="190" y="90" width="260" height="50" fill="none" stroke="currentColor" />
+            <text x="320" y="110" text-anchor="middle" font-weight="bold">Unpack</text>
+            <text x="320" y="129" text-anchor="middle" font-size="12">undo gzip, list the tar</text>
+            <line x1="320" y1="140" x2="320" y2="168" stroke="currentColor" marker-end="url(#figure-pipeline-arrow)" />
+            <rect x="190" y="170" width="260" height="50" fill="none" stroke="currentColor" />
+            <text x="320" y="190" text-anchor="middle" font-weight="bold">Parse</text>
+            <text x="320" y="209" text-anchor="middle" font-size="12">one parser per file format</text>
+            <line x1="320" y1="220" x2="320" y2="248" stroke="currentColor" marker-end="url(#figure-pipeline-arrow)" />
+            <rect x="190" y="250" width="260" height="50" fill="none" stroke="currentColor" />
+            <text x="320" y="270" text-anchor="middle" font-weight="bold">Shared glyph list</text>
+            <text x="320" y="289" text-anchor="middle" font-size="12">pixels, position, advance</text>
+            <path d="M260 300V325H160V348" fill="none" stroke="currentColor" marker-end="url(#figure-pipeline-arrow)" />
+            <path d="M380 300V325H480V428" fill="none" stroke="currentColor" marker-end="url(#figure-pipeline-arrow)" />
+            <rect x="30" y="350" width="260" height="50" fill="none" stroke="currentColor" />
+            <text x="160" y="370" text-anchor="middle" font-weight="bold">Trace outlines</text>
+            <text x="160" y="389" text-anchor="middle" font-size="12">pixels become polygons</text>
+            <line x1="160" y1="400" x2="160" y2="428" stroke="currentColor" marker-end="url(#figure-pipeline-arrow)" />
+            <rect x="30" y="430" width="260" height="50" fill="none" stroke="currentColor" />
+            <text x="160" y="450" text-anchor="middle" font-weight="bold">Build .otf</text>
+            <text x="160" y="469" text-anchor="middle" font-size="12">opentype.js</text>
+            <line x1="160" y1="480" x2="160" y2="508" stroke="currentColor" marker-end="url(#figure-pipeline-arrow)" />
+            <rect x="350" y="430" width="260" height="50" fill="none" stroke="currentColor" />
+            <text x="480" y="450" text-anchor="middle" font-weight="bold">Build .otb</text>
+            <text x="480" y="469" text-anchor="middle" font-size="12">pack the pixels, no tracing</text>
+            <line x1="290" y1="455" x2="348" y2="455" stroke="currentColor" stroke-dasharray="4 3" marker-end="url(#figure-pipeline-arrow)" />
+            <rect x="30" y="510" width="260" height="45" fill="none" stroke="currentColor" />
+            <text x="160" y="527.5" text-anchor="middle" font-weight="bold">Compress .woff2</text>
+            <text x="160" y="546.5" text-anchor="middle" font-size="12">WebAssembly</text>
+          </svg>
+          <figcaption><strong>Figure 1.</strong> The whole conversion. The dashed arrow marks the tables that the <code>.otb</code> borrows from the finished <code>.otf</code>, such as the character map and the font name.</figcaption>
+        </figure>
+      </section>
+
+      <section aria-labelledby="unpack-heading">
+        <h3 id="unpack-heading">Step 1: Unpack and identify the file</h3>
+        <p>
+          File extensions can be missing or wrong, so Bit2Font looks at the first bytes of the file instead. Most
+          binary formats begin with a fixed signature:
+        </p>
+        <table>
+          <caption>File signatures and what happens next</caption>
+          <thead>
+            <tr><th scope="col">Format</th><th scope="col">First bytes (hex or text)</th><th scope="col">Action</th></tr>
+          </thead>
+          <tbody>
+            <tr><th scope="row">gzip</th><td><code>1F 8B</code></td><td>Decompress, then look again</td></tr>
+            <tr><th scope="row">PCF</th><td><code>01 66 63 70</code></td><td>Use the PCF parser</td></tr>
+            <tr><th scope="row">OpenType, including OTB</th><td><code>00 01 00 00</code>, <code>OTTO</code>, or <code>true</code></td><td>Use the OTB parser</td></tr>
+            <tr><th scope="row">ZIP, bzip2, XZ, WOFF</th><td><code>PK</code>, <code>BZh</code>, <code>FD 37 7A 58</code>, <code>wOFF</code> / <code>wOF2</code></td><td>Stop with a helpful error</td></tr>
+            <tr><th scope="row">Anything else</th><td>None</td><td>Treat it as BDF, which is plain text</td></tr>
+          </tbody>
+        </table>
+        <p>
+          Gzip data is unpacked by the browser's own <code>DecompressionStream</code>. The result may be a tar archive,
+          which is a simple format: a 512-byte header with the name and size of a file, then the file's contents padded
+          to a multiple of 512 bytes, repeated until the end. Bit2Font walks through those headers, keeps the entries
+          that look like bitmap fonts, converts the first one, and lists the others for you to choose from.
+        </p>
+      </section>
+
+      <section aria-labelledby="parse-heading">
+        <h3 id="parse-heading">Step 2: Read the pixels</h3>
+        <p>
+          The three input formats store the same information in different ways. Each has its own parser, and all three
+          parsers produce the same list of glyphs, so no later step needs to know where a font came from.
+        </p>
+        <dl>
+          <dt><abbr title="Glyph Bitmap Distribution Format">BDF</abbr></dt>
+          <dd>
+            A text file that you can open in any editor. Each character is a block of lines giving its code point, size,
+            and position, followed by its rows of pixels in hexadecimal.
+          </dd>
+          <dt><abbr title="Portable Compiled Format">PCF</abbr></dt>
+          <dd>
+            The binary version of BDF used by the X Window System. It was designed to load quickly on many kinds of
+            computers, so each table declares its own byte order, bit order, and row padding. The parser has to respect
+            all three, or the glyphs come out scrambled.
+          </dd>
+          <dt><abbr title="OpenType Bitmap">OTB</abbr></dt>
+          <dd>
+            A modern OpenType file that contains pixels instead of outlines. The pixels are in a table called
+            <code>EBDT</code>, and a second table called <code>EBLC</code> says where each glyph starts.
+          </dd>
+        </dl>
+        <p>
+          In all three, one pixel is one bit. A row of eight pixels therefore fits in one byte, which is written as two
+          hexadecimal digits. The byte <code>C6</code>, for example, is <code>11000110</code> in binary: two filled
+          pixels, three empty, two filled, one empty. That is one row through the legs of an “A”.
+        </p>
+        <figure id="figure-bits">
+          <svg role="img" aria-labelledby="figure-bits-title figure-bits-desc" width="560" height="340" viewBox="0 0 560 340" font-size="14" fill="currentColor">
+            <title id="figure-bits-title">Sixteen hexadecimal bytes become the letter A</title>
+            <desc id="figure-bits-desc">Each row lists a byte in hexadecimal, the same byte as eight binary digits, and the eight pixels it stands for. Ones are filled pixels.</desc>
+            <text x="60" y="20" text-anchor="middle" font-weight="bold">Hex</text>
+            <text x="190" y="20" text-anchor="middle" font-weight="bold">Binary</text>
+            <text x="400" y="20" text-anchor="middle" font-weight="bold">Pixels</text>
+            <text x="60" y="44" text-anchor="middle" font-family="monospace">38</text>
+            <text x="190" y="44" text-anchor="middle" font-family="monospace">00111000</text>
+            <rect x="362" y="30" width="19" height="19" fill="currentColor" fill-opacity="0.35" />
+            <rect x="381" y="30" width="19" height="19" fill="currentColor" fill-opacity="0.35" />
+            <rect x="400" y="30" width="19" height="19" fill="currentColor" fill-opacity="0.35" />
+            <text x="60" y="63" text-anchor="middle" font-family="monospace">38</text>
+            <text x="190" y="63" text-anchor="middle" font-family="monospace">00111000</text>
+            <rect x="362" y="49" width="19" height="19" fill="currentColor" fill-opacity="0.35" />
+            <rect x="381" y="49" width="19" height="19" fill="currentColor" fill-opacity="0.35" />
+            <rect x="400" y="49" width="19" height="19" fill="currentColor" fill-opacity="0.35" />
+            <text x="60" y="82" text-anchor="middle" font-family="monospace">6C</text>
+            <text x="190" y="82" text-anchor="middle" font-family="monospace">01101100</text>
+            <rect x="343" y="68" width="19" height="19" fill="currentColor" fill-opacity="0.35" />
+            <rect x="362" y="68" width="19" height="19" fill="currentColor" fill-opacity="0.35" />
+            <rect x="400" y="68" width="19" height="19" fill="currentColor" fill-opacity="0.35" />
+            <rect x="419" y="68" width="19" height="19" fill="currentColor" fill-opacity="0.35" />
+            <text x="60" y="101" text-anchor="middle" font-family="monospace">6C</text>
+            <text x="190" y="101" text-anchor="middle" font-family="monospace">01101100</text>
+            <rect x="343" y="87" width="19" height="19" fill="currentColor" fill-opacity="0.35" />
+            <rect x="362" y="87" width="19" height="19" fill="currentColor" fill-opacity="0.35" />
+            <rect x="400" y="87" width="19" height="19" fill="currentColor" fill-opacity="0.35" />
+            <rect x="419" y="87" width="19" height="19" fill="currentColor" fill-opacity="0.35" />
+            <text x="60" y="120" text-anchor="middle" font-family="monospace">C6</text>
+            <text x="190" y="120" text-anchor="middle" font-family="monospace">11000110</text>
+            <rect x="324" y="106" width="19" height="19" fill="currentColor" fill-opacity="0.35" />
+            <rect x="343" y="106" width="19" height="19" fill="currentColor" fill-opacity="0.35" />
+            <rect x="419" y="106" width="19" height="19" fill="currentColor" fill-opacity="0.35" />
+            <rect x="438" y="106" width="19" height="19" fill="currentColor" fill-opacity="0.35" />
+            <text x="60" y="139" text-anchor="middle" font-family="monospace">C6</text>
+            <text x="190" y="139" text-anchor="middle" font-family="monospace">11000110</text>
+            <rect x="324" y="125" width="19" height="19" fill="currentColor" fill-opacity="0.35" />
+            <rect x="343" y="125" width="19" height="19" fill="currentColor" fill-opacity="0.35" />
+            <rect x="419" y="125" width="19" height="19" fill="currentColor" fill-opacity="0.35" />
+            <rect x="438" y="125" width="19" height="19" fill="currentColor" fill-opacity="0.35" />
+            <text x="60" y="158" text-anchor="middle" font-family="monospace">C6</text>
+            <text x="190" y="158" text-anchor="middle" font-family="monospace">11000110</text>
+            <rect x="324" y="144" width="19" height="19" fill="currentColor" fill-opacity="0.35" />
+            <rect x="343" y="144" width="19" height="19" fill="currentColor" fill-opacity="0.35" />
+            <rect x="419" y="144" width="19" height="19" fill="currentColor" fill-opacity="0.35" />
+            <rect x="438" y="144" width="19" height="19" fill="currentColor" fill-opacity="0.35" />
+            <text x="60" y="177" text-anchor="middle" font-family="monospace">C6</text>
+            <text x="190" y="177" text-anchor="middle" font-family="monospace">11000110</text>
+            <rect x="324" y="163" width="19" height="19" fill="currentColor" fill-opacity="0.35" />
+            <rect x="343" y="163" width="19" height="19" fill="currentColor" fill-opacity="0.35" />
+            <rect x="419" y="163" width="19" height="19" fill="currentColor" fill-opacity="0.35" />
+            <rect x="438" y="163" width="19" height="19" fill="currentColor" fill-opacity="0.35" />
+            <text x="60" y="196" text-anchor="middle" font-family="monospace">FE</text>
+            <text x="190" y="196" text-anchor="middle" font-family="monospace">11111110</text>
+            <rect x="324" y="182" width="19" height="19" fill="currentColor" fill-opacity="0.35" />
+            <rect x="343" y="182" width="19" height="19" fill="currentColor" fill-opacity="0.35" />
+            <rect x="362" y="182" width="19" height="19" fill="currentColor" fill-opacity="0.35" />
+            <rect x="381" y="182" width="19" height="19" fill="currentColor" fill-opacity="0.35" />
+            <rect x="400" y="182" width="19" height="19" fill="currentColor" fill-opacity="0.35" />
+            <rect x="419" y="182" width="19" height="19" fill="currentColor" fill-opacity="0.35" />
+            <rect x="438" y="182" width="19" height="19" fill="currentColor" fill-opacity="0.35" />
+            <text x="60" y="215" text-anchor="middle" font-family="monospace">FE</text>
+            <text x="190" y="215" text-anchor="middle" font-family="monospace">11111110</text>
+            <rect x="324" y="201" width="19" height="19" fill="currentColor" fill-opacity="0.35" />
+            <rect x="343" y="201" width="19" height="19" fill="currentColor" fill-opacity="0.35" />
+            <rect x="362" y="201" width="19" height="19" fill="currentColor" fill-opacity="0.35" />
+            <rect x="381" y="201" width="19" height="19" fill="currentColor" fill-opacity="0.35" />
+            <rect x="400" y="201" width="19" height="19" fill="currentColor" fill-opacity="0.35" />
+            <rect x="419" y="201" width="19" height="19" fill="currentColor" fill-opacity="0.35" />
+            <rect x="438" y="201" width="19" height="19" fill="currentColor" fill-opacity="0.35" />
+            <text x="60" y="234" text-anchor="middle" font-family="monospace">C6</text>
+            <text x="190" y="234" text-anchor="middle" font-family="monospace">11000110</text>
+            <rect x="324" y="220" width="19" height="19" fill="currentColor" fill-opacity="0.35" />
+            <rect x="343" y="220" width="19" height="19" fill="currentColor" fill-opacity="0.35" />
+            <rect x="419" y="220" width="19" height="19" fill="currentColor" fill-opacity="0.35" />
+            <rect x="438" y="220" width="19" height="19" fill="currentColor" fill-opacity="0.35" />
+            <text x="60" y="253" text-anchor="middle" font-family="monospace">C6</text>
+            <text x="190" y="253" text-anchor="middle" font-family="monospace">11000110</text>
+            <rect x="324" y="239" width="19" height="19" fill="currentColor" fill-opacity="0.35" />
+            <rect x="343" y="239" width="19" height="19" fill="currentColor" fill-opacity="0.35" />
+            <rect x="419" y="239" width="19" height="19" fill="currentColor" fill-opacity="0.35" />
+            <rect x="438" y="239" width="19" height="19" fill="currentColor" fill-opacity="0.35" />
+            <text x="60" y="272" text-anchor="middle" font-family="monospace">C6</text>
+            <text x="190" y="272" text-anchor="middle" font-family="monospace">11000110</text>
+            <rect x="324" y="258" width="19" height="19" fill="currentColor" fill-opacity="0.35" />
+            <rect x="343" y="258" width="19" height="19" fill="currentColor" fill-opacity="0.35" />
+            <rect x="419" y="258" width="19" height="19" fill="currentColor" fill-opacity="0.35" />
+            <rect x="438" y="258" width="19" height="19" fill="currentColor" fill-opacity="0.35" />
+            <text x="60" y="291" text-anchor="middle" font-family="monospace">C6</text>
+            <text x="190" y="291" text-anchor="middle" font-family="monospace">11000110</text>
+            <rect x="324" y="277" width="19" height="19" fill="currentColor" fill-opacity="0.35" />
+            <rect x="343" y="277" width="19" height="19" fill="currentColor" fill-opacity="0.35" />
+            <rect x="419" y="277" width="19" height="19" fill="currentColor" fill-opacity="0.35" />
+            <rect x="438" y="277" width="19" height="19" fill="currentColor" fill-opacity="0.35" />
+            <text x="60" y="310" text-anchor="middle" font-family="monospace">00</text>
+            <text x="190" y="310" text-anchor="middle" font-family="monospace">00000000</text>
+            <text x="60" y="329" text-anchor="middle" font-family="monospace">00</text>
+            <text x="190" y="329" text-anchor="middle" font-family="monospace">00000000</text>
+            <path d="M324 30V334M343 30V334M362 30V334M381 30V334M400 30V334M419 30V334M438 30V334M457 30V334M476 30V334M324 30H476M324 49H476M324 68H476M324 87H476M324 106H476M324 125H476M324 144H476M324 163H476M324 182H476M324 201H476M324 220H476M324 239H476M324 258H476M324 277H476M324 296H476M324 315H476M324 334H476" fill="none" stroke="currentColor" stroke-opacity="0.4" />
+          </svg>
+          <figcaption><strong>Figure 2.</strong> The letter “A” of the built-in sample font. In a BDF file the left column is literally what you see under the word <code>BITMAP</code>.</figcaption>
+        </figure>
+        <p>
+          Pixels alone are not enough, because the software drawing the text also needs to know where to put them. Every
+          glyph has an <em>origin</em> on the <em>baseline</em>, the invisible line that text sits on. The
+          <em>bounding box</em> places the pixels relative to that origin, which is how a “g” can hang below the line.
+          The <em>advance</em> is the distance to the next origin. The font as a whole also has an <em>ascent</em> and a
+          <em>descent</em>, which reserve space above and below the baseline.
+        </p>
+        <figure id="figure-metrics">
+          <svg role="img" aria-labelledby="figure-metrics-title figure-metrics-desc" width="640" height="330" viewBox="0 0 640 330" font-size="14" fill="currentColor">
+            <title id="figure-metrics-title">How a glyph is positioned</title>
+            <desc id="figure-metrics-desc">A lowercase g sits on a baseline. Its bounding box starts one pixel right of the origin and reaches two pixels below the baseline. The advance width is seven pixels.</desc>
+            <defs>
+              <marker id="figure-metrics-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+                <path d="M0 0L10 5L0 10Z" fill="currentColor" />
+              </marker>
+            </defs>
+            <line x1="60" y1="220" x2="600" y2="220" stroke="currentColor" stroke-width="1.5" />
+            <text x="600" y="214" text-anchor="end">baseline</text>
+            <rect x="256" y="80" width="28" height="28" fill="currentColor" fill-opacity="0.35" />
+            <rect x="284" y="80" width="28" height="28" fill="currentColor" fill-opacity="0.35" />
+            <rect x="312" y="80" width="28" height="28" fill="currentColor" fill-opacity="0.35" />
+            <rect x="340" y="80" width="28" height="28" fill="currentColor" fill-opacity="0.35" />
+            <rect x="228" y="108" width="28" height="28" fill="currentColor" fill-opacity="0.35" />
+            <rect x="340" y="108" width="28" height="28" fill="currentColor" fill-opacity="0.35" />
+            <rect x="228" y="136" width="28" height="28" fill="currentColor" fill-opacity="0.35" />
+            <rect x="340" y="136" width="28" height="28" fill="currentColor" fill-opacity="0.35" />
+            <rect x="228" y="164" width="28" height="28" fill="currentColor" fill-opacity="0.35" />
+            <rect x="340" y="164" width="28" height="28" fill="currentColor" fill-opacity="0.35" />
+            <rect x="256" y="192" width="28" height="28" fill="currentColor" fill-opacity="0.35" />
+            <rect x="284" y="192" width="28" height="28" fill="currentColor" fill-opacity="0.35" />
+            <rect x="312" y="192" width="28" height="28" fill="currentColor" fill-opacity="0.35" />
+            <rect x="340" y="192" width="28" height="28" fill="currentColor" fill-opacity="0.35" />
+            <rect x="340" y="220" width="28" height="28" fill="currentColor" fill-opacity="0.35" />
+            <rect x="228" y="248" width="28" height="28" fill="currentColor" fill-opacity="0.35" />
+            <rect x="256" y="248" width="28" height="28" fill="currentColor" fill-opacity="0.35" />
+            <rect x="284" y="248" width="28" height="28" fill="currentColor" fill-opacity="0.35" />
+            <rect x="312" y="248" width="28" height="28" fill="currentColor" fill-opacity="0.35" />
+            <rect x="228" y="80" width="140" height="196" fill="none" stroke="currentColor" stroke-dasharray="4 3" />
+            <text x="228" y="72">bounding box, 5×7</text>
+            <circle cx="200" cy="220" r="5" />
+            <text x="190" y="240" text-anchor="end">origin</text>
+            <line x1="200" y1="300" x2="396" y2="300" stroke="currentColor" marker-end="url(#figure-metrics-arrow)" />
+            <line x1="200" y1="220" x2="200" y2="306" stroke="currentColor" stroke-dasharray="4 3" />
+            <line x1="396" y1="220" x2="396" y2="306" stroke="currentColor" stroke-dasharray="4 3" />
+            <text x="298" y="322" text-anchor="middle">advance, 7 pixels</text>
+            <line x1="110" y1="220" x2="110" y2="24" stroke="currentColor" marker-end="url(#figure-metrics-arrow)" />
+            <line x1="110" y1="220" x2="110" y2="276" stroke="currentColor" marker-end="url(#figure-metrics-arrow)" />
+            <text x="100" y="122" text-anchor="end">ascent</text>
+            <text x="100" y="260" text-anchor="end">descent</text>
+            <text x="430" y="256">2 pixels below</text>
+            <line x1="424" y1="251" x2="372" y2="251" stroke="currentColor" marker-end="url(#figure-metrics-arrow)" />
+          </svg>
+          <figcaption><strong>Figure 3.</strong> The numbers stored with every glyph. The bounding box says where the pixels go; the advance says where the next character starts.</figcaption>
+        </figure>
+        <p>
+          Before moving on, Bit2Font sorts the glyphs by code point, removes duplicates, and applies the glyph range you
+          selected. Choosing “ASCII only” is the easiest way to shrink a large font for a website that only needs
+          English text.
+        </p>
+      </section>
+
+      <section aria-labelledby="trace-heading">
+        <h3 id="trace-heading">Step 3: Turn pixels into outlines</h3>
+        <p>
+          Scalable fonts have no pixels. They describe each glyph as closed <em>contours</em>, lists of points joined by
+          lines, and the browser fills the area inside. Tools that vectorise photographs guess at smooth curves. Here
+          guessing would be wrong, because the staircase edges <em>are</em> the design. The outline must follow the pixel
+          borders exactly.
+        </p>
+        <p>
+          The simplest approach draws one square per filled pixel, and that is what the “Per-pixel squares” option does.
+          It is accurate but wasteful, and hairline gaps can appear between neighbouring squares when the text is
+          anti-aliased. The default, “Merged outlines”, traces only the outer border of each connected shape:
+        </p>
+        <ol>
+          <li>
+            <strong>Collect the edges.</strong> For each filled pixel, look at its four sides. If the neighbour on a side
+            is empty, record that side as an arrow, always going clockwise around the pixel. If the neighbour is filled,
+            the side is inside the shape and is ignored.
+          </li>
+          <li>
+            <strong>Follow the arrows.</strong> Start at any unused arrow and go to one that begins where it ends. Repeat
+            until the path closes, then start again with the next unused arrow.
+          </li>
+          <li>
+            <strong>Keep the corners.</strong> A straight run of ten pixels produces ten arrows, but only its two ends
+            matter. Every point where the direction does not change is dropped.
+          </li>
+        </ol>
+        <figure id="figure-tracing">
+          <svg role="img" aria-labelledby="figure-tracing-title figure-tracing-desc" width="640" height="235" viewBox="0 0 640 235" font-size="14" fill="currentColor">
+            <title id="figure-tracing-title">Tracing three pixels into one outline</title>
+            <desc id="figure-tracing-desc">Left: three pixels in an L shape. Middle: their twelve edges, of which the shared ones are dashed. Right: one closed outline with six corner points.</desc>
+            <defs>
+              <marker id="figure-tracing-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+                <path d="M0 0L10 5L0 10Z" fill="currentColor" />
+              </marker>
+            </defs>
+            <text x="100" y="20" text-anchor="middle" font-weight="bold">1. Pixels</text>
+            <text x="320" y="20" text-anchor="middle" font-weight="bold">2. Edges</text>
+            <text x="540" y="20" text-anchor="middle" font-weight="bold">3. Outline</text>
+            <rect x="30" y="40" width="70" height="70" fill="currentColor" fill-opacity="0.3" />
+            <rect x="30" y="40" width="70" height="70" fill="none" stroke="currentColor" />
+            <rect x="250" y="40" width="70" height="70" fill="currentColor" fill-opacity="0.12" />
+            <rect x="470" y="40" width="70" height="70" fill="currentColor" fill-opacity="0.12" />
+            <rect x="30" y="110" width="70" height="70" fill="currentColor" fill-opacity="0.3" />
+            <rect x="30" y="110" width="70" height="70" fill="none" stroke="currentColor" />
+            <rect x="250" y="110" width="70" height="70" fill="currentColor" fill-opacity="0.12" />
+            <rect x="470" y="110" width="70" height="70" fill="currentColor" fill-opacity="0.12" />
+            <rect x="100" y="110" width="70" height="70" fill="currentColor" fill-opacity="0.3" />
+            <rect x="100" y="110" width="70" height="70" fill="none" stroke="currentColor" />
+            <rect x="320" y="110" width="70" height="70" fill="currentColor" fill-opacity="0.12" />
+            <rect x="540" y="110" width="70" height="70" fill="currentColor" fill-opacity="0.12" />
+            <line x1="250" y1="40" x2="320" y2="40" stroke="currentColor" stroke-width="2" marker-end="url(#figure-tracing-arrow)" />
+            <line x1="320" y1="40" x2="320" y2="110" stroke="currentColor" stroke-width="2" marker-end="url(#figure-tracing-arrow)" />
+            <line x1="320" y1="110" x2="390" y2="110" stroke="currentColor" stroke-width="2" marker-end="url(#figure-tracing-arrow)" />
+            <line x1="390" y1="110" x2="390" y2="180" stroke="currentColor" stroke-width="2" marker-end="url(#figure-tracing-arrow)" />
+            <line x1="390" y1="180" x2="320" y2="180" stroke="currentColor" stroke-width="2" marker-end="url(#figure-tracing-arrow)" />
+            <line x1="320" y1="180" x2="250" y2="180" stroke="currentColor" stroke-width="2" marker-end="url(#figure-tracing-arrow)" />
+            <line x1="250" y1="180" x2="250" y2="110" stroke="currentColor" stroke-width="2" marker-end="url(#figure-tracing-arrow)" />
+            <line x1="250" y1="110" x2="250" y2="40" stroke="currentColor" stroke-width="2" marker-end="url(#figure-tracing-arrow)" />
+            <line x1="250" y1="110" x2="320" y2="110" stroke="currentColor" stroke-dasharray="4 3" />
+            <line x1="320" y1="110" x2="320" y2="180" stroke="currentColor" stroke-dasharray="4 3" />
+            <path d="M470 40L540 40L540 110L610 110L610 180L470 180Z" fill="none" stroke="currentColor" stroke-width="2" />
+            <circle cx="470" cy="40" r="5" />
+            <circle cx="540" cy="40" r="5" />
+            <circle cx="540" cy="110" r="5" />
+            <circle cx="610" cy="110" r="5" />
+            <circle cx="610" cy="180" r="5" />
+            <circle cx="470" cy="180" r="5" />
+            <text x="100" y="212" text-anchor="middle">3 pixels</text>
+            <text x="320" y="212" text-anchor="middle">8 kept, 2 dropped</text>
+            <text x="540" y="212" text-anchor="middle">6 points</text>
+          </svg>
+          <figcaption><strong>Figure 4.</strong> Tracing. Borders between two filled pixels (dashed) are interior, so they are never collected. What remains is followed head to tail, and only the corners are kept.</figcaption>
+        </figure>
+        <p>
+          For the “A” in Figure 2, this replaces 60 squares with 240 points by 2 contours with 24 points.
+          Across the sample font it makes the <code>.otf</code> file about 80% smaller. The <code>.woff2</code> barely
+          changes, because repeated squares compress very well, but the browser still has far fewer points to draw.
+        </p>
+        <h4>Holes and corners</h4>
+        <p>
+          Two details make the simple recipe work for every shape. The first is holes, such as the inside of an “O”.
+          Because every arrow runs clockwise around its own pixel, the border of a hole automatically runs
+          counter-clockwise. Font renderers use the <em>non-zero winding rule</em>: they count how many times the
+          contours circle around a point, adding one for each direction and subtracting one for the other. Inside the
+          hole the two contours cancel out to zero, so it stays empty. Nothing in the code has to recognise a hole.
+        </p>
+        <p>
+          The second is pixels that touch only at a corner. Two arrows arrive at that point and two leave, so there is a
+          choice. Bit2Font always takes the right turn, which stays on the current pixel. Diagonal neighbours are never joined
+          through that point, so an outline can touch itself there but never cross itself.
+        </p>
+        <figure id="figure-winding">
+          <svg role="img" aria-labelledby="figure-winding-title figure-winding-desc" width="640" height="250" viewBox="0 0 640 250" font-size="14" fill="currentColor">
+            <title id="figure-winding-title">Holes and touching corners</title>
+            <desc id="figure-winding-desc">Left: a ring of eight pixels has an outer outline running clockwise and an inner outline running counter-clockwise. Right: two pixels touching at a corner become two separate square outlines.</desc>
+            <defs>
+              <marker id="figure-winding-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+                <path d="M0 0L10 5L0 10Z" fill="currentColor" />
+              </marker>
+            </defs>
+            <rect x="50" y="40" width="54" height="54" fill="currentColor" fill-opacity="0.2" />
+            <rect x="104" y="40" width="54" height="54" fill="currentColor" fill-opacity="0.2" />
+            <rect x="158" y="40" width="54" height="54" fill="currentColor" fill-opacity="0.2" />
+            <rect x="50" y="94" width="54" height="54" fill="currentColor" fill-opacity="0.2" />
+            <rect x="158" y="94" width="54" height="54" fill="currentColor" fill-opacity="0.2" />
+            <rect x="50" y="148" width="54" height="54" fill="currentColor" fill-opacity="0.2" />
+            <rect x="104" y="148" width="54" height="54" fill="currentColor" fill-opacity="0.2" />
+            <rect x="158" y="148" width="54" height="54" fill="currentColor" fill-opacity="0.2" />
+            <line x1="50" y1="40" x2="212" y2="40" stroke="currentColor" stroke-width="2" marker-end="url(#figure-winding-arrow)" />
+            <line x1="212" y1="40" x2="212" y2="202" stroke="currentColor" stroke-width="2" marker-end="url(#figure-winding-arrow)" />
+            <line x1="212" y1="202" x2="50" y2="202" stroke="currentColor" stroke-width="2" marker-end="url(#figure-winding-arrow)" />
+            <line x1="50" y1="202" x2="50" y2="40" stroke="currentColor" stroke-width="2" marker-end="url(#figure-winding-arrow)" />
+            <line x1="104" y1="94" x2="104" y2="148" stroke="currentColor" stroke-width="2" marker-end="url(#figure-winding-arrow)" />
+            <line x1="104" y1="148" x2="158" y2="148" stroke="currentColor" stroke-width="2" marker-end="url(#figure-winding-arrow)" />
+            <line x1="158" y1="148" x2="158" y2="94" stroke="currentColor" stroke-width="2" marker-end="url(#figure-winding-arrow)" />
+            <line x1="158" y1="94" x2="104" y2="94" stroke="currentColor" stroke-width="2" marker-end="url(#figure-winding-arrow)" />
+            <text x="131" y="24" text-anchor="middle" font-weight="bold">A hole</text>
+            <text x="131" y="228" text-anchor="middle">opposite directions</text>
+            <text x="490" y="24" text-anchor="middle" font-weight="bold">A shared corner</text>
+            <text x="490" y="228" text-anchor="middle">two separate outlines</text>
+            <rect x="410" y="40" width="80" height="80" fill="currentColor" fill-opacity="0.2" />
+            <line x1="410" y1="40" x2="490" y2="40" stroke="currentColor" stroke-width="2" marker-end="url(#figure-winding-arrow)" />
+            <line x1="490" y1="40" x2="490" y2="120" stroke="currentColor" stroke-width="2" marker-end="url(#figure-winding-arrow)" />
+            <line x1="490" y1="120" x2="410" y2="120" stroke="currentColor" stroke-width="2" marker-end="url(#figure-winding-arrow)" />
+            <line x1="410" y1="120" x2="410" y2="40" stroke="currentColor" stroke-width="2" marker-end="url(#figure-winding-arrow)" />
+            <rect x="490" y="120" width="80" height="80" fill="currentColor" fill-opacity="0.2" />
+            <line x1="490" y1="120" x2="570" y2="120" stroke="currentColor" stroke-width="2" marker-end="url(#figure-winding-arrow)" />
+            <line x1="570" y1="120" x2="570" y2="200" stroke="currentColor" stroke-width="2" marker-end="url(#figure-winding-arrow)" />
+            <line x1="570" y1="200" x2="490" y2="200" stroke="currentColor" stroke-width="2" marker-end="url(#figure-winding-arrow)" />
+            <line x1="490" y1="200" x2="490" y2="120" stroke="currentColor" stroke-width="2" marker-end="url(#figure-winding-arrow)" />
+          </svg>
+          <figcaption><strong>Figure 5.</strong> Two special cases. Outlines that run in opposite directions cut holes, and a right turn at a shared corner keeps diagonal neighbours apart.</figcaption>
+        </figure>
+      </section>
+
+      <section id="scaling" aria-labelledby="scaling-heading">
+        <h3 id="scaling-heading">Step 4: Choose a scale that stays sharp</h3>
+        <p>
+          Font coordinates are whole numbers on a grid called the <em>em square</em>. When CSS asks for
+          <code>font-size: 16px</code>, the browser scales the em square to 16 pixels. Bit2Font uses this to make one font
+          pixel equal exactly one screen pixel. It gives every font pixel the same whole number of units, and makes the em
+          square exactly as tall as the font's pixel size:
+        </p>
+        <pre><code>units per pixel = floor(1024 / pixel size)
+units per em    = pixel size × units per pixel</code></pre>
+        <table>
+          <caption>Examples of the scale calculation</caption>
+          <thead>
+            <tr><th scope="col">Pixel size</th><th scope="col">Units per pixel</th><th scope="col">Units per em</th></tr>
+          </thead>
+          <tbody>
+            <tr><th scope="row">8</th><td>128</td><td>1024</td></tr>
+            <tr><th scope="row">13</th><td>78</td><td>1014</td></tr>
+            <tr><th scope="row">16</th><td>64</td><td>1024</td></tr>
+          </tbody>
+        </table>
+        <p>
+          The em square is not always 1024 units, and that is deliberate. A 13-pixel font does not divide 1024 evenly, and
+          rounding would push the outlines slightly off the pixel grid. A size of 1014 keeps the arithmetic exact.
+        </p>
+        <p>
+          This is also why the CSS <code>font-size</code> matters so much. At the native size, or any whole multiple of
+          it, every edge falls on the border between two screen pixels. At other sizes edges fall partway through a pixel,
+          and the browser can only draw a partly covered pixel as an in-between shade. The text looks blurred.
+        </p>
+        <figure id="figure-scaling">
+          <svg role="img" aria-labelledby="figure-scaling-title figure-scaling-desc" width="640" height="270" viewBox="0 0 640 270" font-size="14" fill="currentColor">
+            <title id="figure-scaling-title">Font pixels compared with screen pixels</title>
+            <desc id="figure-scaling-desc">At 16 and 32 pixels every font pixel edge lands on a screen pixel edge. At 20 pixels a font pixel is 1.25 screen pixels wide, so edges fall inside screen pixels and are blurred.</desc>
+            <text x="20" y="50" font-weight="bold">16px</text>
+            <text x="20" y="70">sharp</text>
+            <rect x="110" y="30" width="32" height="26" fill="currentColor" fill-opacity="0.4" />
+            <rect x="174" y="30" width="32" height="26" fill="currentColor" fill-opacity="0.4" />
+            <rect x="238" y="30" width="32" height="26" fill="currentColor" fill-opacity="0.4" />
+            <rect x="302" y="30" width="32" height="26" fill="currentColor" fill-opacity="0.4" />
+            <path d="M110 60V74M142 60V74M174 60V74M206 60V74M238 60V74M270 60V74M302 60V74M334 60V74M366 60V74M398 60V74M430 60V74M462 60V74M494 60V74M526 60V74M558 60V74M590 60V74M622 60V74M110 74H622" fill="none" stroke="currentColor" />
+            <text x="20" y="130" font-weight="bold">20px</text>
+            <text x="20" y="150">blurred</text>
+            <rect x="110" y="110" width="40" height="26" fill="currentColor" fill-opacity="0.4" />
+            <rect x="190" y="110" width="40" height="26" fill="currentColor" fill-opacity="0.4" />
+            <rect x="270" y="110" width="40" height="26" fill="currentColor" fill-opacity="0.4" />
+            <rect x="350" y="110" width="40" height="26" fill="currentColor" fill-opacity="0.4" />
+            <path d="M110 140V154M142 140V154M174 140V154M206 140V154M238 140V154M270 140V154M302 140V154M334 140V154M366 140V154M398 140V154M430 140V154M462 140V154M494 140V154M526 140V154M558 140V154M590 140V154M622 140V154M110 154H622" fill="none" stroke="currentColor" />
+            <text x="20" y="210" font-weight="bold">32px</text>
+            <text x="20" y="230">sharp</text>
+            <rect x="110" y="190" width="64" height="26" fill="currentColor" fill-opacity="0.4" />
+            <rect x="238" y="190" width="64" height="26" fill="currentColor" fill-opacity="0.4" />
+            <rect x="366" y="190" width="64" height="26" fill="currentColor" fill-opacity="0.4" />
+            <rect x="494" y="190" width="64" height="26" fill="currentColor" fill-opacity="0.4" />
+            <path d="M110 220V234M142 220V234M174 220V234M206 220V234M238 220V234M270 220V234M302 220V234M334 220V234M366 220V234M398 220V234M430 220V234M462 220V234M494 220V234M526 220V234M558 220V234M590 220V234M622 220V234M110 234H622" fill="none" stroke="currentColor" />
+            <text x="110" y="18" font-size="12">Alternating filled and empty font pixels, above a ruler of screen pixels</text>
+          </svg>
+          <figcaption><strong>Figure 6.</strong> Eight font pixels at three font sizes. Each ruler tick is the edge of a screen pixel. Only whole multiples of the native size line up.</figcaption>
+        </figure>
+        <p>
+          The same thing happens when the page itself is scaled. Browser zoom, or a display set to 125% or 150%, multiplies
+          the font size by a fraction even if the CSS is right. The <code>font-smooth</code> and
+          <code>-webkit-font-smoothing</code> properties in the generated CSS ask for hard edges, but the first is
+          non-standard and the second only affects macOS. Matching the size is what really counts.
+        </p>
+      </section>
+
+      <section aria-labelledby="build-heading">
+        <h3 id="build-heading">Step 5: Build the font files</h3>
+        <p>
+          An OpenType font is a container. It starts with a directory listing named tables, and each table answers one
+          question: which glyph belongs to which character, how wide each glyph is, what the font is called. All three
+          output files are variations on this idea.
+        </p>
+        <figure id="figure-files">
+          <svg role="img" aria-labelledby="figure-files-title figure-files-desc" width="640" height="330" viewBox="0 0 640 330" font-size="14" fill="currentColor">
+            <title id="figure-files-title">What is inside the three output files</title>
+            <desc id="figure-files-desc">The OTF holds shared tables and a CFF outline table. The OTB holds the same shared tables with EBLC and EBDT bitmap tables. The WOFF2 holds a header, a compact directory, and one compressed stream with all the tables of the OTF.</desc>
+            <text x="100" y="20" text-anchor="middle" font-weight="bold">.otf</text>
+            <rect x="10" y="32" width="180" height="36" fill="none" stroke="currentColor" />
+            <text x="100" y="55" text-anchor="middle">Table directory</text>
+            <rect x="10" y="68" width="180" height="46" fill="none" stroke="currentColor" />
+            <text x="100" y="88" text-anchor="middle">cmap</text>
+            <text x="100" y="105" text-anchor="middle" font-size="12">character → glyph</text>
+            <rect x="10" y="114" width="180" height="46" fill="none" stroke="currentColor" />
+            <text x="100" y="134" text-anchor="middle">hmtx, hhea</text>
+            <text x="100" y="151" text-anchor="middle" font-size="12">spacing</text>
+            <rect x="10" y="160" width="180" height="46" fill="none" stroke="currentColor" />
+            <text x="100" y="180" text-anchor="middle">name, OS/2, post</text>
+            <text x="100" y="197" text-anchor="middle" font-size="12">names and metadata</text>
+            <rect x="10" y="206" width="180" height="46" fill="none" stroke="currentColor" />
+            <text x="100" y="226" text-anchor="middle">head, maxp</text>
+            <text x="100" y="243" text-anchor="middle" font-size="12">global settings</text>
+            <rect x="10" y="252" width="180" height="66" fill="currentColor" fill-opacity="0.15" />
+            <rect x="10" y="252" width="180" height="66" fill="none" stroke="currentColor" />
+            <text x="100" y="282" text-anchor="middle">CFF</text>
+            <text x="100" y="299" text-anchor="middle" font-size="12">vector outlines</text>
+            <text x="320" y="20" text-anchor="middle" font-weight="bold">.otb</text>
+            <rect x="230" y="32" width="180" height="36" fill="none" stroke="currentColor" />
+            <text x="320" y="55" text-anchor="middle">Table directory</text>
+            <rect x="230" y="68" width="180" height="46" fill="none" stroke="currentColor" />
+            <text x="320" y="88" text-anchor="middle">cmap</text>
+            <text x="320" y="105" text-anchor="middle" font-size="12">character → glyph</text>
+            <rect x="230" y="114" width="180" height="46" fill="none" stroke="currentColor" />
+            <text x="320" y="134" text-anchor="middle">hmtx, hhea</text>
+            <text x="320" y="151" text-anchor="middle" font-size="12">spacing</text>
+            <rect x="230" y="160" width="180" height="46" fill="none" stroke="currentColor" />
+            <text x="320" y="180" text-anchor="middle">name, OS/2, post</text>
+            <text x="320" y="197" text-anchor="middle" font-size="12">names and metadata</text>
+            <rect x="230" y="206" width="180" height="46" fill="none" stroke="currentColor" />
+            <text x="320" y="226" text-anchor="middle">head, maxp</text>
+            <text x="320" y="243" text-anchor="middle" font-size="12">global settings</text>
+            <rect x="230" y="252" width="180" height="33" fill="currentColor" fill-opacity="0.15" />
+            <rect x="230" y="252" width="180" height="33" fill="none" stroke="currentColor" />
+            <text x="320" y="273.5" text-anchor="middle">EBLC: index</text>
+            <rect x="230" y="285" width="180" height="33" fill="currentColor" fill-opacity="0.15" />
+            <rect x="230" y="285" width="180" height="33" fill="none" stroke="currentColor" />
+            <text x="320" y="306.5" text-anchor="middle">EBDT: pixels</text>
+            <text x="540" y="20" text-anchor="middle" font-weight="bold">.woff2</text>
+            <rect x="450" y="32" width="180" height="36" fill="none" stroke="currentColor" />
+            <text x="540" y="55" text-anchor="middle">Header</text>
+            <rect x="450" y="68" width="180" height="46" fill="none" stroke="currentColor" />
+            <text x="540" y="88" text-anchor="middle">Directory</text>
+            <text x="540" y="105" text-anchor="middle" font-size="12">one short entry each</text>
+            <rect x="450" y="114" width="180" height="100" fill="currentColor" fill-opacity="0.15" />
+            <rect x="450" y="114" width="180" height="100" fill="none" stroke="currentColor" />
+            <text x="540" y="161" text-anchor="middle">One Brotli stream</text>
+            <text x="540" y="178" text-anchor="middle" font-size="12">every table of the .otf</text>
+          </svg>
+          <figcaption><strong>Figure 7.</strong> The three files side by side (not to scale). Shaded parts are where they differ: outlines, pixels, or everything squeezed into one stream.</figcaption>
+        </figure>
+        <h4>The scalable font: <code>.otf</code></h4>
+        <p>
+          The <a href="https://opentype.js.org/">opentype.js</a> library takes the traced contours and writes them to a
+          table called <code>CFF</code> (Compact Font Format), along with the other required tables. Bit2Font also adds one
+          glyph of its own, <code>.notdef</code>: the hollow box shown when a character is missing from the font.
+        </p>
+        <h4>The bitmap font: <code>.otb</code></h4>
+        <p>
+          Linux programs can draw bitmap glyphs directly, so for them the tracing is unnecessary. The <code>.otb</code>
+          writer copies the tables that have nothing to do with shapes from the <code>.otf</code>, leaves out the
+          outlines, and adds two tables of its own. <code>EBDT</code> holds the pixels of every glyph, one after another,
+          each with five bytes of measurements in front. <code>EBLC</code> is the index that says where each one begins.
+        </p>
+        <figure id="figure-lookup">
+          <svg role="img" aria-labelledby="figure-lookup-title figure-lookup-desc" width="640" height="300" viewBox="0 0 640 300" font-size="14" fill="currentColor">
+            <title id="figure-lookup-title">Finding the bitmap for the letter A</title>
+            <desc id="figure-lookup-desc">cmap turns U+0041 into glyph 34. EBLC says glyph 34 is at bytes 702 to 723 of EBDT. The record there has five bytes of metrics and sixteen bytes of pixels.</desc>
+            <defs>
+              <marker id="figure-lookup-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+                <path d="M0 0L10 5L0 10Z" fill="currentColor" />
+              </marker>
+            </defs>
+            <rect x="10" y="20" width="170" height="56" fill="none" stroke="currentColor" />
+            <text x="95" y="43" text-anchor="middle" font-weight="bold">U+0041</text>
+            <text x="95" y="62" text-anchor="middle" font-size="12">the letter “A”</text>
+            <line x1="180" y1="48" x2="228" y2="48" stroke="currentColor" marker-end="url(#figure-lookup-arrow)" />
+            <rect x="230" y="20" width="170" height="56" fill="none" stroke="currentColor" />
+            <text x="315" y="43" text-anchor="middle" font-weight="bold">cmap</text>
+            <text x="315" y="62" text-anchor="middle" font-size="12">glyph 34</text>
+            <line x1="400" y1="48" x2="448" y2="48" stroke="currentColor" marker-end="url(#figure-lookup-arrow)" />
+            <rect x="450" y="20" width="180" height="56" fill="none" stroke="currentColor" />
+            <text x="540" y="43" text-anchor="middle" font-weight="bold">EBLC</text>
+            <text x="540" y="62" text-anchor="middle" font-size="12">bytes 702 to 723</text>
+            <path d="M540 76V100H40V136" fill="none" stroke="currentColor" marker-end="url(#figure-lookup-arrow)" />
+            <text x="56" y="128" font-weight="bold">EBDT record, 21 bytes</text>
+            <rect x="12" y="140" width="56" height="40" fill="none" stroke="currentColor" />
+            <text x="40" y="165" text-anchor="middle" font-family="monospace">10</text>
+            <rect x="68" y="140" width="56" height="40" fill="none" stroke="currentColor" />
+            <text x="96" y="165" text-anchor="middle" font-family="monospace">08</text>
+            <rect x="124" y="140" width="56" height="40" fill="none" stroke="currentColor" />
+            <text x="152" y="165" text-anchor="middle" font-family="monospace">00</text>
+            <rect x="180" y="140" width="56" height="40" fill="none" stroke="currentColor" />
+            <text x="208" y="165" text-anchor="middle" font-family="monospace">0E</text>
+            <rect x="236" y="140" width="56" height="40" fill="none" stroke="currentColor" />
+            <text x="264" y="165" text-anchor="middle" font-family="monospace">08</text>
+            <rect x="292" y="140" width="56" height="40" fill="currentColor" fill-opacity="0.15" />
+            <rect x="292" y="140" width="56" height="40" fill="none" stroke="currentColor" />
+            <text x="320" y="165" text-anchor="middle" font-family="monospace">38</text>
+            <rect x="348" y="140" width="56" height="40" fill="currentColor" fill-opacity="0.15" />
+            <rect x="348" y="140" width="56" height="40" fill="none" stroke="currentColor" />
+            <text x="376" y="165" text-anchor="middle" font-family="monospace">38</text>
+            <rect x="404" y="140" width="56" height="40" fill="currentColor" fill-opacity="0.15" />
+            <rect x="404" y="140" width="56" height="40" fill="none" stroke="currentColor" />
+            <text x="432" y="165" text-anchor="middle" font-family="monospace">6C</text>
+            <rect x="460" y="140" width="56" height="40" fill="currentColor" fill-opacity="0.15" />
+            <rect x="460" y="140" width="56" height="40" fill="none" stroke="currentColor" />
+            <text x="488" y="165" text-anchor="middle" font-family="monospace">6C</text>
+            <rect x="516" y="140" width="56" height="40" fill="currentColor" fill-opacity="0.15" />
+            <rect x="516" y="140" width="56" height="40" fill="none" stroke="currentColor" />
+            <text x="544" y="165" text-anchor="middle" font-family="monospace">…</text>
+            <rect x="572" y="140" width="56" height="40" fill="currentColor" fill-opacity="0.15" />
+            <rect x="572" y="140" width="56" height="40" fill="none" stroke="currentColor" />
+            <text x="600" y="165" text-anchor="middle" font-family="monospace">00</text>
+            <text x="40" y="198" text-anchor="middle" font-size="12">height</text>
+            <text x="96" y="198" text-anchor="middle" font-size="12">width</text>
+            <text x="152" y="198" text-anchor="middle" font-size="12">left</text>
+            <text x="208" y="198" text-anchor="middle" font-size="12">top</text>
+            <text x="264" y="198" text-anchor="middle" font-size="12">advance</text>
+            <text x="40" y="216" text-anchor="middle" font-size="12">16</text>
+            <text x="96" y="216" text-anchor="middle" font-size="12">8</text>
+            <text x="152" y="216" text-anchor="middle" font-size="12">0</text>
+            <text x="208" y="216" text-anchor="middle" font-size="12">14</text>
+            <text x="264" y="216" text-anchor="middle" font-size="12">8</text>
+            <path d="M12 230V238H288V230" fill="none" stroke="currentColor" />
+            <text x="152" y="258" text-anchor="middle">position and size</text>
+            <path d="M296 230V238H628V230" fill="none" stroke="currentColor" />
+            <text x="460" y="258" text-anchor="middle">pixel rows from Figure 2</text>
+          </svg>
+          <figcaption><strong>Figure 8.</strong> How software draws “A” from the sample <code>.otb</code>. No outline is involved: the last sixteen bytes are the same ones shown in Figure 2.</figcaption>
+        </figure>
+        <p>
+          Finally it calculates the checksums. Each table has one in the directory, and the <code>head</code> table holds
+          a value chosen so that the entire file adds up to a fixed number, <code>B1B0AFBA</code>. Software can use these
+          to detect a damaged file.
+        </p>
+      </section>
+
+      <section aria-labelledby="compress-heading">
+        <h3 id="compress-heading">Step 6: Compress for the web</h3>
+        <p>
+          A <code>.woff2</code> file is an OpenType font repackaged to download quickly. It has a shorter directory, where
+          common table names take a few bits instead of four bytes, and all the tables are compressed together as one
+          stream with the <em>Brotli</em> algorithm. Compressing them together lets Brotli find repetition across the
+          whole font. Pixel fonts are full of it: the same few distances and right angles occur in almost every glyph.
+        </p>
+        <p>
+          The encoder is Google's reference C++ code, compiled to WebAssembly by the
+          <a href="https://github.com/fontello/wawoff2">wawoff2</a> project. WebAssembly is a compact binary format that
+          browsers run at close to native speed, inside the same sandbox as JavaScript. The page hands the encoder the
+          bytes of the <code>.otf</code> and receives the bytes of the <code>.woff2</code>. If the encoder cannot be
+          loaded, you can still download the other two formats.
+        </p>
+        <table>
+          <caption>File sizes for two example fonts, with merged outlines</caption>
+          <thead>
+            <tr><th scope="col">Font</th><th scope="col">Glyphs</th><th scope="col"><code>.otf</code></th><th scope="col"><code>.otb</code></th><th scope="col"><code>.woff2</code></th></tr>
+          </thead>
+          <tbody>
+            <tr><th scope="row">Built-in 8×16 sample</th><td>95</td><td>10.7 KB</td><td>4.6 KB</td><td>2.3 KB</td></tr>
+            <tr><th scope="row">X11 “Fixed” 6×13</th><td>4,121</td><td>422.3 KB</td><td>137.9 KB</td><td>52.5 KB</td></tr>
+          </tbody>
+        </table>
+        <p>
+          The <code>.woff2</code> is then loaded back into this page with the <code>FontFace</code> API. The live preview is
+          therefore a real test: it shows the file you are about to download, drawn by your own browser.
+        </p>
+      </section>
+
+      <section aria-labelledby="limits-heading">
+        <h3 id="limits-heading">What it does not do</h3>
+        <ul>
+          <li>Only 1-bit fonts are supported. Greyscale and colour bitmaps are not.</li>
+          <li>If an <code>.otb</code> file contains several sizes, only the first is converted.</li>
+          <li>
+            If an <code>.otb</code> file uses one glyph for several characters, only the character with the lowest code
+            point keeps it.
+          </li>
+          <li>PCF code points are taken as Unicode, so fonts in older encodings such as KOI8-R will have the wrong characters.</li>
+          <li>
+            Fonts with more than 8,188 characters, such as most Chinese, Japanese, and Korean fonts, are too large for the
+            library that writes the font file. Reduce the glyph range to convert part of one.
+          </li>
+          <li>Kerning and ligatures are not carried over.</li>
+        </ul>
+      </section>
+
+      <section aria-labelledby="privacy-heading">
+        <h3 id="privacy-heading">Where your font goes</h3>
+        <p>
+          Nowhere. The page downloads its own code (three libraries from the jsDelivr network) and does the rest on your
+          computer. The files you download are created in your browser's memory, and they disappear when you close the tab.
+        </p>
+      </section>
+    </article>
+  </main>
+
+  <script type="module">
+import {
+  html,
+  render,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'https://cdn.jsdelivr.net/npm/htm@3.1.1/preact/standalone.module.js';
+
+// ===========================================================================
+// WOFF2 encoder (Google's C++ encoder compiled to WebAssembly)
+// ===========================================================================
+
+const WOFF2_ENCODER_URL = 'https://cdn.jsdelivr.net/npm/wawoff2@2.0.1/build/compress_binding.js';
+
+/** Resolves to a compress(bytes) function, or to null if the encoder cannot be loaded. */
+const woff2Encoder = new Promise((resolve) => {
+  // The Emscripten build looks for a global `Module` and calls these hooks.
+  window.Module = {
+    onRuntimeInitialized: () => resolve((bytes) => window.Module.compress(bytes)),
+    onAbort: () => resolve(null),
+  };
+  const script = document.createElement('script');
+  script.src = WOFF2_ENCODER_URL;
+  script.onerror = () => resolve(null);
+  document.head.append(script);
+});
+
+// ===========================================================================
+// Small helpers
+// ===========================================================================
+
+/** Gives the browser a chance to repaint between long-running steps. */
+const nextFrame = () => new Promise((resolve) => setTimeout(resolve, 16));
+
+const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
+const toUint8 = (value) => clamp(value, 0, 255);
+const toInt8 = (value) => clamp(value, -128, 127);
+
+const viewOf = (bytes) => new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+const decodeLatin1 = (bytes) => new TextDecoder('latin1').decode(bytes);
+
+const formatCodepoint = (codepoint) =>
+  `U+${codepoint.toString(16).toUpperCase().padStart(4, '0')}`;
+
+const isPrintable = (codepoint) => codepoint >= 32 && codepoint !== 127;
+
+function formatBytes(count) {
+  if (count == null) return '—';
+  if (count < 1024) return `${count} B`;
+  if (count < 1024 ** 2) return `${(count / 1024).toFixed(1)} KB`;
+  return `${(count / 1024 ** 2).toFixed(2)} MB`;
+}
+
+/** Reads a NUL-terminated Latin-1 string of at most maxLength bytes. */
+function readCString(bytes, start, maxLength = Infinity) {
+  const limit = Math.min(bytes.length, start + maxLength);
+  let end = start;
+  while (end < limit && bytes[end] !== 0) end++;
+  return decodeLatin1(bytes.subarray(start, end));
+}
+
+function concatBytes(chunks) {
+  const out = new Uint8Array(chunks.reduce((total, chunk) => total + chunk.length, 0));
+  let offset = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, offset);
+    offset += chunk.length;
+  }
+  return out;
+}
+
+function bytesToBase64(bytes) {
+  const chunkSize = 0x8000; // stay under the argument limit of fromCharCode
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+  }
+  return btoa(binary);
+}
+
+function downloadFile(data, filename, type) {
+  const url = URL.createObjectURL(new Blob([data], { type }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/**
+ * Reads a 1-bit image into an array of rows, each a Uint8Array of 0s and 1s.
+ *
+ * strideBits  distance between the starts of two rows, in bits
+ * lsbFirst    true if the leftmost pixel is the lowest bit of its byte
+ * swapUnit    size in bytes of byte-swapped groups (1 = not swapped)
+ */
+function readBitmap(bytes, offset, width, height, { strideBits, lsbFirst = false, swapUnit = 1 }) {
+  return Array.from({ length: height }, (_, row) => {
+    const pixels = new Uint8Array(width);
+    for (let col = 0; col < width; col++) {
+      const bit = row * strideBits + col;
+      const byte = bytes[offset + ((bit >> 3) ^ (swapUnit - 1))] || 0;
+      const shift = lsbFirst ? bit & 7 : 7 - (bit & 7);
+      pixels[col] = (byte >> shift) & 1;
+    }
+    return pixels;
+  });
+}
+
+// ===========================================================================
+// File type detection and unpacking
+// ===========================================================================
+
+const SIGNATURES = {
+  gzip: [0x1f, 0x8b],
+  zip: [0x50, 0x4b, 0x03, 0x04],
+  bzip2: [0x42, 0x5a, 0x68],
+  xz: [0xfd, 0x37, 0x7a, 0x58],
+  woff: [0x77, 0x4f, 0x46, 0x46],
+  woff2: [0x77, 0x4f, 0x46, 0x32],
+  pcf: [0x01, 0x66, 0x63, 0x70],
+  sfntTrueType: [0x00, 0x01, 0x00, 0x00],
+  sfntOpenType: [0x4f, 0x54, 0x54, 0x4f],
+  sfntApple: [0x74, 0x72, 0x75, 0x65],
+};
+
+const hasSignature = (bytes, ...names) =>
+  names.some((name) => SIGNATURES[name].every((value, i) => bytes[i] === value));
+
+function rejectUnsupportedFormats(bytes) {
+  if (hasSignature(bytes, 'zip')) {
+    throw new Error('ZIP archives are not supported directly. Please unzip it and choose the .bdf, .pcf, or .otb file inside.');
+  }
+  if (hasSignature(bytes, 'bzip2')) {
+    throw new Error('BZip2 (.bz2) files are not supported. Please decompress it first.');
+  }
+  if (hasSignature(bytes, 'xz')) {
+    throw new Error('XZ (.xz) files are not supported. Please decompress it first.');
+  }
+  if (hasSignature(bytes, 'woff', 'woff2')) {
+    throw new Error('This file is already a web font (.woff / .woff2). Choose a bitmap font (.bdf, .pcf, .otb) instead.');
+  }
+}
+
+/** Unpacks gzip data; returns anything else unchanged. */
+async function gunzip(bytes) {
+  if (!hasSignature(bytes, 'gzip')) return bytes;
+  if (typeof DecompressionStream === 'undefined') {
+    throw new Error('Your browser does not support gzip decompression. Please unpack the .gz file first.');
+  }
+  const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
+  return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+
+const TAR_BLOCK = 512;
+
+function isTar(bytes) {
+  if (bytes.length < TAR_BLOCK) return false;
+  if (readCString(bytes, 257, 5) === 'ustar') return true;
+
+  // Archives older than "ustar" have no signature, so verify the header checksum.
+  // The checksum field itself (bytes 148-155) counts as spaces.
+  const stored = parseInt(readCString(bytes, 148, 8).trim(), 8);
+  let sum = 0;
+  for (let i = 0; i < TAR_BLOCK; i++) sum += i >= 148 && i < 156 ? 32 : bytes[i];
+  return stored > 0 && sum === stored;
+}
+
+function readTar(bytes) {
+  const TYPE_FILE = 48; // '0'
+  const TYPE_FILE_OLD = 0;
+  const TYPE_LONG_NAME = 76; // 'L', a GNU extension
+
+  const files = [];
+  let longName = null;
+  let offset = 0;
+
+  while (offset + TAR_BLOCK <= bytes.length && bytes[offset] !== 0) {
+    const size = parseInt(readCString(bytes, offset + 124, 12).trim(), 8) || 0;
+    const type = bytes[offset + 156];
+    const dataStart = offset + TAR_BLOCK;
+    const data = bytes.subarray(dataStart, dataStart + size);
+
+    if (type === TYPE_LONG_NAME) {
+      longName = readCString(data, 0);
+    } else {
+      let path = readCString(bytes, offset, 100);
+      const isUstar = readCString(bytes, offset + 257, 5) === 'ustar';
+      const prefix = isUstar ? readCString(bytes, offset + 345, 155) : '';
+      if (prefix) path = `${prefix}/${path}`;
+      if (longName) path = longName;
+      longName = null;
+
+      if ((type === TYPE_FILE || type === TYPE_FILE_OLD) && size > 0) {
+        files.push({ path, name: path.split('/').pop() || path, data: data.slice() });
+      }
+    }
+    offset = dataStart + Math.ceil(size / TAR_BLOCK) * TAR_BLOCK;
+  }
+  return files;
+}
+
+// ===========================================================================
+// Bitmap font parsers
+//
+// Every parser returns the same structure:
+//   { familyName, pixelSize, ascent, descent, glyphs }
+// and every glyph looks like this:
+//   { name, codepoint, dwidth, bbx: { w, h, x, y }, bitmap }
+// where bbx.x / bbx.y place the bottom-left corner relative to the origin.
+// ===========================================================================
+
+// --- BDF: a plain text format ----------------------------------------------
+
+function parseBDF(bytes) {
+  const int = (value, fallback = 0) => {
+    const number = parseInt(value, 10);
+    return Number.isNaN(number) ? fallback : number;
+  };
+
+  const font = { familyName: '', xlfd: '', pixelSize: 0, ascent: null, descent: null };
+  let fontBox = { w: 8, h: 16, x: 0, y: 0 };
+  const glyphs = [];
+  let glyph = null;
+  let bitmapRow = -1; // -1 while outside a BITMAP block
+
+  for (const rawLine of decodeLatin1(bytes).split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line) continue;
+
+    const [keyword, ...args] = line.split(/\s+/);
+
+    if (keyword === 'ENDCHAR') {
+      if (glyph && glyph.codepoint >= 0) glyphs.push(glyph);
+      glyph = null;
+      bitmapRow = -1;
+      continue;
+    }
+
+    if (bitmapRow >= 0) {
+      if (bitmapRow < glyph.bbx.h) {
+        const pixels = glyph.bitmap[bitmapRow++];
+        for (let col = 0; col < pixels.length; col++) {
+          const nibble = parseInt(line[col >> 2], 16) || 0; // one hex digit = four pixels
+          pixels[col] = (nibble >> (3 - (col & 3))) & 1;
+        }
+      }
+      continue;
+    }
+
+    switch (keyword) {
+      case 'FAMILY_NAME':
+        font.familyName = line.slice(keyword.length).trim().replace(/^"|"$/g, '');
+        break;
+      case 'FONT':
+        font.xlfd = args.join(' ');
+        break;
+      case 'PIXEL_SIZE':
+        font.pixelSize = int(args[0], font.pixelSize);
+        break;
+      case 'FONT_ASCENT':
+        font.ascent = int(args[0], null);
+        break;
+      case 'FONT_DESCENT':
+        font.descent = int(args[0], null);
+        break;
+      case 'FONTBOUNDINGBOX':
+        fontBox = { w: int(args[0]) || 8, h: int(args[1]) || 16, x: int(args[2]), y: int(args[3]) };
+        break;
+      case 'STARTCHAR':
+        glyph = {
+          name: args.join(' ') || 'glyph',
+          codepoint: -1,
+          dwidth: fontBox.w,
+          bbx: { ...fontBox },
+          bitmap: [],
+        };
+        break;
+      case 'ENCODING':
+        // "ENCODING -1 n" marks a non-standard code, given by the second number.
+        if (glyph) glyph.codepoint = int(args[0] === '-1' && args.length > 1 ? args[1] : args[0], -1);
+        break;
+      case 'DWIDTH':
+        if (glyph) glyph.dwidth = int(args[0], glyph.dwidth);
+        break;
+      case 'BBX':
+        if (glyph) {
+          glyph.bbx = {
+            w: Math.max(0, int(args[0])),
+            h: Math.max(0, int(args[1])),
+            x: int(args[2]),
+            y: int(args[3]),
+          };
+        }
+        break;
+      case 'BITMAP':
+        if (glyph) {
+          const { w, h } = glyph.bbx;
+          glyph.bitmap = Array.from({ length: h }, () => new Uint8Array(w));
+          bitmapRow = 0;
+        }
+        break;
+    }
+  }
+
+  const hasMetrics = font.ascent != null && font.descent != null;
+  const pixelSize = font.pixelSize || (hasMetrics ? font.ascent + font.descent : fontBox.h);
+
+  return {
+    // Field 2 of an X11 font name ("-foundry-family-weight-...") is the family.
+    familyName: font.familyName || font.xlfd.split('-')[2] || font.xlfd || 'BitmapFont',
+    pixelSize: Math.max(1, pixelSize),
+    ascent: font.ascent ?? fontBox.h + fontBox.y,
+    descent: font.descent ?? Math.max(0, -fontBox.y),
+    glyphs,
+  };
+}
+
+// --- PCF: the compiled X11 format ------------------------------------------
+
+const PCF_TABLE = { PROPERTIES: 1 << 0, METRICS: 1 << 2, BITMAPS: 1 << 3, ENCODINGS: 1 << 5 };
+const PCF_BIG_ENDIAN_BYTES = 1 << 2;
+const PCF_MSB_FIRST_BITS = 1 << 3;
+const PCF_COMPRESSED_METRICS = 0x100;
+const PCF_NO_GLYPH = 0xffff;
+
+function parsePCF(bytes) {
+  const view = viewOf(bytes);
+
+  // The table directory is always little-endian. Each table then starts with
+  // its own format word, which says how the rest of that table is stored.
+  const tables = {};
+  const tableCount = view.getUint32(4, true);
+  for (let i = 0; i < tableCount; i++) {
+    const entry = 8 + i * 16;
+    const offset = view.getUint32(entry + 12, true);
+    const format = view.getUint32(offset, true);
+    tables[view.getUint32(entry, true)] = {
+      offset,
+      format,
+      littleEndian: !(format & PCF_BIG_ENDIAN_BYTES),
+    };
+  }
+
+  const metricsTable = tables[PCF_TABLE.METRICS];
+  const bitmapsTable = tables[PCF_TABLE.BITMAPS];
+  const encodingsTable = tables[PCF_TABLE.ENCODINGS];
+  if (!metricsTable || !bitmapsTable || !encodingsTable) {
+    throw new Error('PCF file is missing required METRICS, BITMAPS, or BDF_ENCODINGS tables.');
+  }
+
+  const properties = readPCFProperties(bytes, view, tables[PCF_TABLE.PROPERTIES]);
+  const metrics = readPCFMetrics(view, metricsTable);
+  const readGlyphBitmap = createPCFBitmapReader(bytes, view, bitmapsTable);
+
+  const { offset, littleEndian } = encodingsTable;
+  const firstLow = view.getUint16(offset + 4, littleEndian);
+  const lastLow = view.getUint16(offset + 6, littleEndian);
+  const firstHigh = view.getUint16(offset + 8, littleEndian);
+  const lastHigh = view.getUint16(offset + 10, littleEndian);
+
+  const glyphs = [];
+  let maxAscent = 0;
+  let maxDescent = 0;
+  let entry = offset + 14;
+
+  for (let high = firstHigh; high <= lastHigh; high++) {
+    for (let low = firstLow; low <= lastLow; low++, entry += 2) {
+      const index = view.getUint16(entry, littleEndian);
+      if (index === PCF_NO_GLYPH || index >= metrics.length || index >= readGlyphBitmap.count) continue;
+
+      const { left, right, advance, ascent, descent } = metrics[index];
+      const w = Math.max(0, right - left);
+      const h = Math.max(0, ascent + descent);
+      const codepoint = (high << 8) | low;
+      maxAscent = Math.max(maxAscent, ascent);
+      maxDescent = Math.max(maxDescent, descent);
+
+      glyphs.push({
+        name: formatCodepoint(codepoint),
+        codepoint,
+        dwidth: advance,
+        bbx: { w, h, x: left, y: -descent },
+        bitmap: readGlyphBitmap(index, w, h),
+      });
+    }
+  }
+
+  const ascent = Number(properties.FONT_ASCENT ?? (maxAscent || 12));
+  const descent = Number(properties.FONT_DESCENT ?? (maxDescent || 4));
+
+  return {
+    familyName: properties.FAMILY_NAME || 'PCFFont',
+    pixelSize: Math.max(1, Number(properties.PIXEL_SIZE) || ascent + descent || 16),
+    ascent,
+    descent,
+    glyphs,
+  };
+}
+
+function readPCFProperties(bytes, view, table) {
+  const properties = {};
+  if (!table) return properties;
+
+  const { offset, littleEndian } = table;
+  const count = view.getInt32(offset + 4, littleEndian);
+  const entries = offset + 8;
+  const entriesSize = Math.ceil((count * 9) / 4) * 4; // 9 bytes each, padded to 4
+  const strings = entries + entriesSize + 4;
+
+  for (let i = 0; i < count; i++) {
+    const entry = entries + i * 9;
+    const name = readCString(bytes, strings + view.getInt32(entry, littleEndian));
+    const isString = view.getUint8(entry + 4) !== 0;
+    const value = view.getInt32(entry + 5, littleEndian);
+    properties[name] = isString ? readCString(bytes, strings + value) : value;
+  }
+  return properties;
+}
+
+function readPCFMetrics(view, { offset, format, littleEndian }) {
+  const compressed = (format & 0xffffff00) === PCF_COMPRESSED_METRICS;
+  const count = compressed
+    ? view.getUint16(offset + 4, littleEndian)
+    : view.getInt32(offset + 4, littleEndian);
+  const start = offset + (compressed ? 6 : 8);
+  const recordSize = compressed ? 5 : 12;
+
+  return Array.from({ length: count }, (_, i) => {
+    const record = start + i * recordSize;
+    const field = compressed
+      ? (n) => view.getUint8(record + n) - 0x80
+      : (n) => view.getInt16(record + n * 2, littleEndian);
+    return { left: field(0), right: field(1), advance: field(2), ascent: field(3), descent: field(4) };
+  });
+}
+
+function createPCFBitmapReader(bytes, view, { offset, format, littleEndian }) {
+  const count = view.getInt32(offset + 4, littleEndian);
+  const offsets = offset + 8;
+  const data = offsets + count * 4 + 16;
+
+  const rowPadBits = 8 << (format & 3);
+  const lsbFirst = !(format & PCF_MSB_FIRST_BITS);
+  // If bit order and byte order disagree, bytes are swapped within each scan unit.
+  const swapUnit = lsbFirst === littleEndian ? 1 : 1 << ((format >> 4) & 3);
+
+  const read = (index, width, height) =>
+    readBitmap(bytes, data + view.getInt32(offsets + index * 4, littleEndian), width, height, {
+      strideBits: Math.ceil(width / rowPadBits) * rowPadBits,
+      lsbFirst,
+      swapUnit,
+    });
+  read.count = count;
+  return read;
+}
+
+// --- OTB: bitmaps inside an OpenType container (EBLC + EBDT tables) ---------
+
+/** Reads the table directory shared by every OpenType file. */
+function readTableDirectory(bytes) {
+  const view = viewOf(bytes);
+  const tables = {};
+  const count = view.getUint16(4);
+  for (let i = 0; i < count; i++) {
+    const entry = 12 + i * 16;
+    const tag = decodeLatin1(bytes.subarray(entry, entry + 4));
+    tables[tag] = { offset: view.getUint32(entry + 8), length: view.getUint32(entry + 12) };
+  }
+  return tables;
+}
+
+function parseOTB(bytes) {
+  const view = viewOf(bytes);
+  const tables = readTableDirectory(bytes);
+  const eblc = tables.EBLC || tables.bloc;
+  const ebdt = tables.EBDT || tables.bdat;
+  if (!eblc || !ebdt) {
+    throw new Error('This font does not contain embedded bitmap tables (EBDT/EBLC).');
+  }
+  if (view.getUint32(eblc.offset + 4) === 0) {
+    throw new Error('EBLC table contains 0 bitmap strikes.');
+  }
+
+  // Only the first strike (bitmap size) is read.
+  const strike = eblc.offset + 8;
+  const subtables = eblc.offset + view.getUint32(strike);
+  const subtableCount = view.getUint32(strike + 8);
+  const lineAscender = view.getInt8(strike + 16);
+  const lineDescender = view.getInt8(strike + 17);
+  const ppem = view.getUint8(strike + 45);
+  const bitDepth = view.getUint8(strike + 46);
+  if (bitDepth !== 1) {
+    throw new Error(`Unsupported OTB bit depth (${bitDepth}-bit). Only 1-bit monochrome fonts are supported.`);
+  }
+
+  const codepoints = readCmap(view, tables.cmap);
+  const glyphs = [];
+
+  for (let i = 0; i < subtableCount; i++) {
+    const entry = subtables + i * 8;
+    const firstGlyph = view.getUint16(entry);
+    const lastGlyph = view.getUint16(entry + 2);
+    const subtable = subtables + view.getUint32(entry + 4);
+
+    for (let glyphId = firstGlyph; glyphId <= lastGlyph; glyphId++) {
+      const codepoint = codepoints.get(glyphId);
+      if (codepoint == null) continue;
+      const image = readEmbeddedBitmap(bytes, view, subtable, ebdt.offset, glyphId - firstGlyph);
+      if (!image) continue;
+
+      const { metrics, bitmap } = image;
+      glyphs.push({
+        name: formatCodepoint(codepoint),
+        codepoint,
+        dwidth: metrics.advance,
+        bbx: {
+          w: metrics.width,
+          h: metrics.height,
+          x: metrics.bearingX,
+          y: metrics.bearingY - metrics.height,
+        },
+        bitmap,
+      });
+    }
+  }
+
+  const ascent = lineAscender > 0 ? lineAscender : Math.round(ppem * 0.8);
+  const descent = lineDescender < 0 ? -lineDescender : Math.max(0, ppem - ascent);
+
+  return {
+    familyName: readFamilyName(bytes, view, tables.name) || 'OTBFont',
+    pixelSize: Math.max(1, ppem || ascent + descent),
+    ascent,
+    descent,
+    glyphs,
+  };
+}
+
+function readFamilyName(bytes, view, table) {
+  if (!table) return '';
+  const FAMILY = 1;
+  const PLATFORM = { UNICODE: 0, MACINTOSH: 1, WINDOWS: 3 };
+
+  const count = view.getUint16(table.offset + 2);
+  const strings = table.offset + view.getUint16(table.offset + 4);
+
+  for (let i = 0; i < count; i++) {
+    const record = table.offset + 6 + i * 12;
+    if (view.getUint16(record + 6) !== FAMILY) continue;
+
+    const platform = view.getUint16(record);
+    const start = strings + view.getUint16(record + 10);
+    const raw = bytes.subarray(start, start + view.getUint16(record + 8));
+    let name = '';
+    if (platform === PLATFORM.MACINTOSH) name = decodeLatin1(raw);
+    else if (platform === PLATFORM.WINDOWS || platform === PLATFORM.UNICODE) {
+      name = new TextDecoder('utf-16be').decode(raw);
+    }
+    if (name.trim()) return name.trim();
+  }
+  return '';
+}
+
+/** Returns a Map from glyph ID to the first code point that uses it. */
+function readCmap(view, table) {
+  const codepoints = new Map();
+  if (!table) return codepoints;
+  const add = (glyphId, codepoint) => {
+    if (glyphId > 0 && !codepoints.has(glyphId)) codepoints.set(glyphId, codepoint);
+  };
+
+  // Prefer format 12 (all of Unicode) over format 4 (first 65,536 code points).
+  const subtables = {};
+  const count = view.getUint16(table.offset + 2);
+  for (let i = 0; i < count; i++) {
+    const offset = table.offset + view.getUint32(table.offset + 4 + i * 8 + 4);
+    subtables[view.getUint16(offset)] = offset;
+  }
+
+  if (subtables[12]) {
+    const groupCount = view.getUint32(subtables[12] + 12);
+    for (let i = 0; i < groupCount; i++) {
+      const group = subtables[12] + 16 + i * 12;
+      const first = view.getUint32(group);
+      const last = view.getUint32(group + 4);
+      const firstGlyph = view.getUint32(group + 8);
+      for (let cp = first; cp <= last; cp++) add(firstGlyph + cp - first, cp);
+    }
+  } else if (subtables[4]) {
+    const segmentBytes = view.getUint16(subtables[4] + 6);
+    const ends = subtables[4] + 14;
+    const starts = ends + segmentBytes + 2;
+    const deltas = starts + segmentBytes;
+    const rangeOffsets = deltas + segmentBytes;
+
+    for (let s = 0; s < segmentBytes; s += 2) {
+      const first = view.getUint16(starts + s);
+      const last = view.getUint16(ends + s);
+      if (first === 0xffff) break;
+      const delta = view.getInt16(deltas + s);
+      const rangeOffset = view.getUint16(rangeOffsets + s);
+
+      for (let cp = first; cp <= last; cp++) {
+        if (rangeOffset === 0) {
+          add((cp + delta) & 0xffff, cp);
+        } else {
+          const glyphId = view.getUint16(rangeOffsets + s + rangeOffset + (cp - first) * 2);
+          if (glyphId !== 0) add((glyphId + delta) & 0xffff, cp);
+        }
+      }
+    }
+  }
+  return codepoints;
+}
+
+/** Looks up one glyph through an EBLC index subtable and decodes its EBDT image. */
+function readEmbeddedBitmap(bytes, view, subtable, ebdtOffset, index) {
+  const indexFormat = view.getUint16(subtable);
+  const imageFormat = view.getUint16(subtable + 2);
+  const imageData = view.getUint32(subtable + 4);
+
+  const readMetrics = (offset) => ({
+    height: view.getUint8(offset),
+    width: view.getUint8(offset + 1),
+    bearingX: view.getInt8(offset + 2),
+    bearingY: view.getInt8(offset + 3),
+    advance: view.getUint8(offset + 4),
+  });
+
+  let start;
+  let end;
+  if (indexFormat === 1) {
+    start = view.getUint32(subtable + 8 + index * 4);
+    end = view.getUint32(subtable + 8 + (index + 1) * 4);
+  } else if (indexFormat === 2) {
+    const imageSize = view.getUint32(subtable + 8);
+    start = index * imageSize;
+    end = start + imageSize;
+  } else if (indexFormat === 3) {
+    start = view.getUint16(subtable + 8 + index * 2);
+    end = view.getUint16(subtable + 8 + (index + 1) * 2);
+  } else {
+    return null;
+  }
+  if (end <= start && imageFormat !== 5) return null;
+
+  // Metrics take 5 bytes (small) or 8 bytes (big), or sit in the index for format 5.
+  const imageFormats = {
+    1: { metricsSize: 5, byteAligned: true },
+    2: { metricsSize: 5, byteAligned: false },
+    5: { metricsSize: 0, byteAligned: false },
+    6: { metricsSize: 8, byteAligned: true },
+    7: { metricsSize: 8, byteAligned: false },
+  };
+  const layout = imageFormats[imageFormat];
+  if (!layout || (imageFormat === 5 && indexFormat !== 2)) return null;
+
+  const record = ebdtOffset + imageData + start;
+  const metrics = readMetrics(imageFormat === 5 ? subtable + 12 : record);
+  const { width, height } = metrics;
+  const strideBits = layout.byteAligned ? Math.ceil(width / 8) * 8 : width;
+  return { metrics, bitmap: readBitmap(bytes, record + layout.metricsSize, width, height, { strideBits }) };
+}
+
+function parseBitmapFont(bytes) {
+  if (hasSignature(bytes, 'pcf')) return parsePCF(bytes);
+  if (hasSignature(bytes, 'sfntTrueType', 'sfntOpenType', 'sfntApple')) return parseOTB(bytes);
+  return parseBDF(bytes); // plain text, so it has no signature
+}
+
+// ===========================================================================
+// Pixels to outlines
+//
+// Contours are arrays of [x, y] points in font units, with y pointing up.
+// ===========================================================================
+
+function traceSquares(bitmap, bbx, scale) {
+  const contours = [];
+  bitmap.forEach((pixels, row) => {
+    pixels.forEach((filled, col) => {
+      if (!filled) return;
+      const left = (bbx.x + col) * scale;
+      const right = left + scale;
+      const top = (bbx.y + bbx.h - row) * scale;
+      const bottom = top - scale;
+      contours.push([[left, bottom], [left, top], [right, top], [right, bottom]]);
+    });
+  });
+  return contours;
+}
+
+function traceMerged(bitmap, bbx, scale) {
+  // Directions are numbered clockwise, so "turn right" is (direction + 1) % 4.
+  const RIGHT = 0;
+  const DOWN = 1;
+  const LEFT = 2;
+  const UP = 3;
+
+  const isFilled = (row, col) => bitmap[row]?.[col] === 1;
+  const keyOf = (x, y) => `${x},${y}`;
+
+  // 1. Collect the edges between filled and empty cells, clockwise around each
+  //    filled pixel. Edges shared by two filled pixels are never added.
+  const edgesFrom = new Map();
+  const addEdge = (x, y, endX, endY, direction) => {
+    const key = keyOf(x, y);
+    if (!edgesFrom.has(key)) edgesFrom.set(key, []);
+    edgesFrom.get(key).push({ x, y, endX, endY, direction, used: false });
+  };
+
+  for (let row = 0; row < bbx.h; row++) {
+    for (let col = 0; col < bbx.w; col++) {
+      if (!isFilled(row, col)) continue;
+      if (!isFilled(row - 1, col)) addEdge(col, row, col + 1, row, RIGHT);
+      if (!isFilled(row, col + 1)) addEdge(col + 1, row, col + 1, row + 1, DOWN);
+      if (!isFilled(row + 1, col)) addEdge(col + 1, row + 1, col, row + 1, LEFT);
+      if (!isFilled(row, col - 1)) addEdge(col, row + 1, col, row, UP);
+    }
+  }
+
+  // 2. Follow the edges into closed loops. Where two pixels touch only at a
+  //    corner there are two ways to go: turning right stays on the same pixel.
+  const followLoop = (firstEdge) => {
+    const loop = [];
+    let edge = firstEdge;
+    while (edge) {
+      edge.used = true;
+      loop.push(edge);
+      const candidates = (edgesFrom.get(keyOf(edge.endX, edge.endY)) || []).filter((e) => !e.used);
+      const rightTurn = (edge.direction + 1) % 4;
+      edge = candidates.find((e) => e.direction === rightTurn) || candidates[0];
+    }
+    return loop;
+  };
+
+  const contours = [];
+  for (const edges of edgesFrom.values()) {
+    for (const firstEdge of edges) {
+      if (firstEdge.used) continue;
+      // 3. Keep only the corners: points where the direction changes.
+      const contour = followLoop(firstEdge)
+        .filter((edge, i, loop) => edge.direction !== loop.at(i - 1).direction)
+        .map(({ x, y }) => [(bbx.x + x) * scale, (bbx.y + bbx.h - y) * scale]);
+      contours.push(contour);
+    }
+  }
+  return contours;
+}
+
+const TRACERS = { merged: traceMerged, squares: traceSquares };
+
+// ===========================================================================
+// Font writers
+// ===========================================================================
+
+const placeholderWidth = (font) => Math.round(font.pixelSize * 0.5);
+
+/** Builds an OpenType font with vector outlines (stored in a CFF table). */
+function buildOTF(font, glyphs, unitsPerEm, scale) {
+  const { Font, Glyph, Path } = window.opentype;
+
+  const toPath = (contours) => {
+    const path = new Path();
+    for (const [start, ...rest] of contours) {
+      path.moveTo(...start);
+      for (const point of rest) path.lineTo(...point);
+      path.close();
+    }
+    return path;
+  };
+
+  // Glyph 0 (.notdef) is drawn for missing characters: a hollow box. It must
+  // not claim a code point, or it would clash with fonts that define U+0000.
+  const width = Math.max(4, placeholderWidth(font)) * scale;
+  const height = font.ascent * scale;
+  const box = [[[scale, 0], [scale, height], [width - scale, height], [width - scale, 0]]];
+  if (width > 4 * scale && height > 4 * scale) {
+    const inner = 2 * scale;
+    box.push([[inner, scale], [width - inner, scale], [width - inner, height - scale], [inner, height - scale]]);
+  }
+
+  const otf = new Font({
+    familyName: font.familyName.slice(0, 31),
+    styleName: 'Regular',
+    unitsPerEm,
+    ascender: font.ascent * scale,
+    descender: -font.descent * scale,
+    glyphs: [
+      new Glyph({ name: '.notdef', advanceWidth: width, path: toPath(box) }),
+      ...glyphs.map((glyph) => new Glyph({
+        name: glyph.name,
+        unicode: glyph.codepoint,
+        advanceWidth: Math.max(0, glyph.dwidth * scale),
+        path: toPath(glyph.contours),
+      })),
+    ],
+  });
+  return new Uint8Array(otf.toArrayBuffer());
+}
+
+/** Builds a bitmap-only OpenType font, reusing the non-outline tables of the OTF. */
+function buildOTB(otfBytes, font, glyphs) {
+  const OUTLINE_TABLES = ['CFF ', 'glyf', 'loca'];
+  const tables = {};
+  for (const [tag, { offset, length }] of Object.entries(readTableDirectory(otfBytes))) {
+    if (!OUTLINE_TABLES.includes(tag)) tables[tag] = otfBytes.slice(offset, offset + length);
+  }
+
+  const placeholder = Uint8Array.of(0, 0, 0, 0, clamp(placeholderWidth(font), 1, 255));
+  const records = [placeholder, ...glyphs.map(encodeEmbeddedBitmap)];
+  tables.EBDT = concatBytes([Uint8Array.of(0, 2, 0, 0), ...records]); // version 2.0
+  tables.EBLC = buildEBLC(font, records);
+  return writeOpenTypeFile(tables);
+}
+
+/** EBDT image format 1: five metric bytes followed by byte-aligned rows. */
+function encodeEmbeddedBitmap({ bbx, bitmap, dwidth }) {
+  const width = toUint8(bbx.w);
+  const height = toUint8(bbx.h);
+  const rowBytes = Math.ceil(width / 8);
+  const record = new Uint8Array(5 + rowBytes * height);
+
+  record[0] = height;
+  record[1] = width;
+  record[2] = toInt8(bbx.x);
+  record[3] = toInt8(bbx.y + height);
+  record[4] = toUint8(dwidth);
+
+  for (let row = 0; row < height; row++) {
+    for (let col = 0; col < width; col++) {
+      if (bitmap[row][col]) record[5 + row * rowBytes + (col >> 3)] |= 0x80 >> (col & 7);
+    }
+  }
+  return record;
+}
+
+/** EBLC: one strike whose single subtable (index format 1) lists every offset. */
+function buildEBLC(font, records) {
+  const STRIKE = 8;
+  const SUBTABLE_ARRAY = STRIKE + 48;
+  const SUBTABLE = SUBTABLE_ARRAY + 8;
+  const OFFSETS = SUBTABLE + 8;
+
+  const lastGlyph = records.length - 1;
+  const ppem = toUint8(font.pixelSize);
+  const eblc = new Uint8Array(OFFSETS + (records.length + 1) * 4);
+  const view = viewOf(eblc);
+
+  view.setUint32(0, 0x00020000); // version 2.0
+  view.setUint32(4, 1); // number of strikes
+
+  view.setUint32(STRIKE, SUBTABLE_ARRAY);
+  view.setUint32(STRIKE + 4, eblc.length - SUBTABLE_ARRAY);
+  view.setUint32(STRIKE + 8, 1); // number of index subtables
+  for (const lineMetrics of [STRIKE + 16, STRIKE + 28]) { // horizontal, vertical
+    view.setInt8(lineMetrics, toInt8(font.ascent));
+    view.setInt8(lineMetrics + 1, toInt8(-font.descent));
+    view.setUint8(lineMetrics + 2, ppem); // widest glyph
+  }
+  view.setUint16(STRIKE + 40, 0); // first glyph
+  view.setUint16(STRIKE + 42, lastGlyph);
+  view.setUint8(STRIKE + 44, ppem); // horizontal pixels per em
+  view.setUint8(STRIKE + 45, ppem); // vertical pixels per em
+  view.setUint8(STRIKE + 46, 1); // bit depth
+  view.setInt8(STRIKE + 47, 1); // flags: horizontal metrics
+
+  view.setUint16(SUBTABLE_ARRAY, 0); // first glyph
+  view.setUint16(SUBTABLE_ARRAY + 2, lastGlyph);
+  view.setUint32(SUBTABLE_ARRAY + 4, SUBTABLE - SUBTABLE_ARRAY);
+
+  view.setUint16(SUBTABLE, 1); // index format
+  view.setUint16(SUBTABLE + 2, 1); // image format
+  view.setUint32(SUBTABLE + 4, 0); // image data offset
+
+  let offset = 4; // skip the EBDT version
+  records.forEach((record, i) => {
+    view.setUint32(OFFSETS + i * 4, offset);
+    offset += record.length;
+  });
+  view.setUint32(OFFSETS + records.length * 4, offset);
+  return eblc;
+}
+
+/** Sum of all big-endian 32-bit words, modulo 2^32. */
+function checksum(bytes) {
+  let sum = 0;
+  for (let i = 0; i < bytes.length; i++) {
+    sum = (sum + ((bytes[i] << (24 - (i & 3) * 8)) >>> 0)) >>> 0;
+  }
+  return sum;
+}
+
+/** Packs tables ({ tag: bytes }) into an OpenType file. */
+function writeOpenTypeFile(tables) {
+  viewOf(tables.head).setUint32(8, 0); // the checksum below assumes 0 here
+
+  const tags = Object.keys(tables).sort();
+  const headerSize = 12 + tags.length * 16;
+  const padded = (length) => Math.ceil(length / 4) * 4;
+  const out = new Uint8Array(tags.reduce((size, tag) => size + padded(tables[tag].length), headerSize));
+  const view = viewOf(out);
+
+  const entrySelector = Math.floor(Math.log2(tags.length));
+  const searchRange = 2 ** entrySelector * 16;
+  view.setUint32(0, 0x00010000);
+  view.setUint16(4, tags.length);
+  view.setUint16(6, searchRange);
+  view.setUint16(8, entrySelector);
+  view.setUint16(10, tags.length * 16 - searchRange);
+
+  let offset = headerSize;
+  let headOffset = 0;
+  tags.forEach((tag, i) => {
+    const data = tables[tag];
+    const entry = 12 + i * 16;
+    out.set(new TextEncoder().encode(tag), entry);
+    view.setUint32(entry + 4, checksum(data));
+    view.setUint32(entry + 8, offset);
+    view.setUint32(entry + 12, data.length);
+    out.set(data, offset);
+    if (tag === 'head') headOffset = offset;
+    offset += padded(data.length);
+  });
+
+  view.setUint32(headOffset + 8, (0xb1b0afba - checksum(out)) >>> 0);
+  return out;
+}
+
+// ===========================================================================
+// Conversion pipeline
+// ===========================================================================
+
+const UNITS_PER_EM_TARGET = 1024;
+// opentype.js writes one 8-byte cmap segment per BMP character, and that table
+// cannot exceed 65,535 bytes. Larger fonts would be rejected by browsers.
+const MAX_BMP_GLYPHS = 8188;
+const TRACE_BATCH = 250; // glyphs traced between two progress updates
+
+const GLYPH_RANGES = {
+  all: { label: 'All glyphs', includes: () => true },
+  bmp: { label: 'BMP (U+0000–U+FFFF)', includes: (cp) => cp <= 0xffff },
+  ascii: { label: 'ASCII only (32–126)', includes: (cp) => cp >= 32 && cp <= 126 },
+};
+
+/** Sorts glyphs by code point, dropping duplicates and anything out of range. */
+function selectGlyphs(glyphs, range) {
+  if (!glyphs.length) {
+    throw new Error('No valid bitmap glyphs were found in this file. Make sure it is a .bdf, .pcf, .pcf.gz, or .otb bitmap font.');
+  }
+  const byCodepoint = new Map();
+  for (const glyph of glyphs) {
+    if (GLYPH_RANGES[range].includes(glyph.codepoint) && !byCodepoint.has(glyph.codepoint)) {
+      byCodepoint.set(glyph.codepoint, glyph);
+    }
+  }
+  if (!byCodepoint.size) {
+    throw new Error(`Found ${glyphs.length} glyphs, but none are in the range "${GLYPH_RANGES[range].label}". Try switching Glyph range to "All glyphs".`);
+  }
+  const selected = [...byCodepoint.values()].sort((a, b) => a.codepoint - b.codepoint);
+  const bmpCount = selected.filter((glyph) => GLYPH_RANGES.bmp.includes(glyph.codepoint)).length;
+  if (bmpCount > MAX_BMP_GLYPHS) {
+    throw new Error(`This font has ${bmpCount.toLocaleString()} characters, and at most ${MAX_BMP_GLYPHS.toLocaleString()} can be converted at once. Try switching Glyph range to "ASCII only".`);
+  }
+  return selected;
+}
+
+async function convertFont(source, { outlines, range, name }, onProgress) {
+  const startedAt = performance.now();
+  const report = async (percent, label) => {
+    onProgress({ percent, label });
+    await nextFrame();
+  };
+
+  await report(8, `Reading ${source.name}…`);
+  const bytes = await gunzip(source.data);
+  rejectUnsupportedFormats(bytes);
+
+  await report(20, 'Parsing bitmap glyphs…');
+  const font = parseBitmapFont(bytes);
+  const selected = selectGlyphs(font.glyphs, range);
+
+  const scale = Math.max(1, Math.floor(UNITS_PER_EM_TARGET / font.pixelSize));
+  const glyphs = [];
+  while (glyphs.length < selected.length) {
+    for (const glyph of selected.slice(glyphs.length, glyphs.length + TRACE_BATCH)) {
+      glyphs.push({ ...glyph, contours: TRACERS[outlines](glyph.bitmap, glyph.bbx, scale) });
+    }
+    const percent = 25 + Math.round((glyphs.length / selected.length) * 45);
+    await report(percent, `Tracing vector outlines (${glyphs.length} / ${selected.length})…`);
+  }
+
+  await report(76, 'Building .otf and .otb…');
+  font.familyName = name.trim() || font.familyName;
+  const otf = buildOTF(font, glyphs, font.pixelSize * scale, scale);
+  const otb = buildOTB(otf, font, glyphs);
+
+  await report(88, 'Compressing .woff2 with WebAssembly…');
+  const compress = await woff2Encoder;
+  const compressed = compress?.(otf);
+  const woff2 = compressed?.length ? new Uint8Array(compressed) : null;
+
+  await report(95, 'Loading the font into the preview…');
+  const previewFamily = `Bit2FontPreview${Date.now()}`;
+  const fontFace = await new FontFace(previewFamily, woff2 || otf).load();
+
+  return {
+    familyName: font.familyName,
+    fileName: font.familyName.toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-|-$/g, '') || 'bitmap-font',
+    pixelSize: font.pixelSize,
+    ascent: font.ascent,
+    descent: font.descent,
+    scale,
+    glyphs,
+    files: { woff2, otf, otb },
+    previewFamily,
+    fontFace,
+    elapsedMs: Math.round(performance.now() - startedAt),
+  };
+}
+
+// ===========================================================================
+// Built-in sample font: 8x8 designs, each row doubled to make 8x16 glyphs
+// ===========================================================================
+
+// Eight bytes (16 hex digits) per character, from U+0020 to U+007E.
+const SAMPLE_GLYPHS = `
+  0000000000000000 183C3C1818001800 6666240000000000 6C6CFE6CFE6C6C00 187EC07C06FC1800
+  00C6CC183066C600 386C3876DCCC7600 1818300000000000 0C18303030180C00 30180C0C0C183000
+  00663CFF3C660000 0018187E18180000 0000000000181830 0000007E00000000 0000000000181800
+  060C183060C08000 7CC6CEDEF6E67C00 1838181818187E00 7CC6061C3060FE00 7CC6063C06C67C00
+  1C3C6CCCFE0C1E00 FEC0FC0606C67C00 3860C0FCC6C67C00 FEC60C1830303000 7CC6C67CC6C67C00
+  7CC6C67E060C7800 0018180000181800 0018180000181830 0C18306030180C00 00007E00007E0000
+  6030180C18306000 7CC60C1818001800 7CC6DEDEDEC07800 386CC6C6FEC6C600 FC66667C6666FC00
+  3C66C0C0C0663C00 F86C6666666CF800 FE6268786862FE00 FE6268786860F000 3C66C0C0CE663E00
+  C6C6C6FEC6C6C600 3C18181818183C00 1E0C0C0CCCCC7800 E6666C786C66E600 F06060606266FE00
+  C6EEFEFED6C6C600 C6E6F6DECEC6C600 386CC6C6C66C3800 FC66667C6060F000 78CCCCCCDC781C00
+  FC66667C6C66E600 7CC6E0780EC67C00 7E5A181818183C00 C6C6C6C6C6C67C00 C6C6C6C6C66C3800
+  C6C6C6D6FEEEC600 C6C66C38386CC600 6666663C18183C00 FEC68C183266FE00 3C30303030303C00
+  C06030180C060200 3C0C0C0C0C0C3C00 10386CC600000000 00000000000000FF 30180C0000000000
+  0000780C7CCC7600 E0607C666666DC00 00007CC6C0C67C00 1C0C7CCCCCCC7600 00007CC6FEC07C00
+  3C6660F06060F000 000076CCCC7C0CF8 E0606C766666E600 1800381818183C00 06000E060666663C
+  E060666C786CE600 3818181818183C00 0000ECFED6D6C600 0000DC6666666600 00007CC6C6C67C00
+  0000DC66667C60F0 000076CCCC7C0C1E 0000DC766660F000 00007CC07C06FC00 30307C3030361C00
+  0000CCCCCCCC7600 0000C6C6C66C3800 0000C6D6D6FE6C00 0000C66C386CC600 0000C6C6C67E06FC
+  0000FE8C1832FE00 0E18187018180E00 1818180018181800 7018180E18187000 76DC000000000000
+`.trim().split(/\s+/);
+
+function createSampleBDF() {
+  const lines = [
+    'STARTFONT 2.1',
+    'FONT -Bit2Font-VGA8x16-Medium-R-Normal--16-160-75-75-C-80-ISO10646-1',
+    'SIZE 16 75 75',
+    'FONTBOUNDINGBOX 8 16 0 -2',
+    'STARTPROPERTIES 4',
+    'FAMILY_NAME "VGA8x16"',
+    'PIXEL_SIZE 16',
+    'FONT_ASCENT 14',
+    'FONT_DESCENT 2',
+    'ENDPROPERTIES',
+    `CHARS ${SAMPLE_GLYPHS.length}`,
+  ];
+  SAMPLE_GLYPHS.forEach((design, i) => {
+    const codepoint = 32 + i;
+    lines.push(
+      `STARTCHAR ${formatCodepoint(codepoint)}`,
+      `ENCODING ${codepoint}`,
+      'SWIDTH 500 0',
+      'DWIDTH 8 0',
+      'BBX 8 16 0 -2',
+      'BITMAP',
+      ...design.match(/../g).flatMap((row) => [row, row]),
+      'ENDCHAR',
+    );
+  });
+  lines.push('ENDFONT', '');
+  return new TextEncoder().encode(lines.join('\n'));
+}
+
+// ===========================================================================
+// Generated snippets
+// ===========================================================================
+
+function createFontCss({ family, source, nativeSize, multiple = 1 }) {
+  return `@font-face {
+  font-family: '${family}';
+  src: ${source};
+  font-weight: normal;
+  font-style: normal;
+  font-display: swap;
+}
+
+.pixel-text {
+  font-family: '${family}', monospace;
+  font-size: ${nativeSize * multiple}px; /* ${multiple}x native (${nativeSize}px) */
+  line-height: 1;
+  -webkit-font-smoothing: none;
+  font-smooth: never;
+  font-synthesis: none;
+  font-variant-ligatures: none;
+}`;
+}
+
+const FONTCONFIG_XML = `<?xml version="1.0"?>
+<!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">
+<fontconfig>
+  <!-- Allow bitmap fonts (.otb / .pcf / .bdf) -->
+  <selectfont>
+    <acceptfont>
+      <pattern>
+        <patelt name="scalable"><bool>false</bool></patelt>
+      </pattern>
+    </acceptfont>
+  </selectfont>
+</fontconfig>`;
+
+const DEFAULT_PREVIEW_TEXT = `0123456789 ABCDEFGHIJKLMNOPQRSTUVWXYZ
+abcdefghijklmnopqrstuvwxyz !@#$%^&*()
+$ fc-list | grep -i bitmap
+The quick brown fox jumps over the lazy dog.`;
+
+const SIZE_MULTIPLES = [1, 2, 3, 4];
+
+// ===========================================================================
+// Components
+// ===========================================================================
+
+function CopyButton({ text }) {
+  const [label, setLabel] = useState('Copy');
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setLabel('Copied');
+    } catch {
+      setLabel('Copy failed');
+    }
+    setTimeout(() => setLabel('Copy'), 1600);
+  };
+  return html`<button type="button" onClick=${copy}>${label}</button>`;
+}
+
+function CodeBlock({ caption, code, copyText = code }) {
+  return html`
+    <figure>
+      <figcaption>${caption} <${CopyButton} text=${copyText} /></figcaption>
+      <pre><code>${code}</code></pre>
+    </figure>
+  `;
+}
+
+function Select({ label, value, options, onChange }) {
+  return html`
+    <label>
+      ${label}${' '}
+      <select value=${value} onChange=${(event) => onChange(event.target.value)}>
+        ${options.map(([id, text]) => html`<option key=${id} value=${id}>${text}</option>`)}
+      </select>
+    </label>
+  `;
+}
+
+const sizeOptions = (pixelSize) => SIZE_MULTIPLES.map((n) => [n, `${n}x (${pixelSize * n}px)`]);
+
+function FontPicker({ busy, canReconvert, options, onOptions, onFile, onSample, onReconvert }) {
+  const setOption = (key) => (value) => onOptions({ ...options, [key]: value });
+  const pick = (files) => files[0] && onFile(files[0]);
+
+  return html`
+    <form onSubmit=${(event) => event.preventDefault()}>
+      <fieldset
+        disabled=${busy}
+        onDragOver=${(event) => event.preventDefault()}
+        onDrop=${(event) => {
+          event.preventDefault();
+          if (!busy) pick(event.dataTransfer.files);
+        }}
+      >
+        <legend>Bitmap font</legend>
+        <p>
+          <label for="font-file">Choose a font file, or drop one here</label>${' '}
+          <input
+            id="font-file"
+            type="file"
+            accept=".bdf,.pcf,.gz,.otb,.tar,.tgz,.ttf,.otf"
+            aria-describedby="font-file-help"
+            onChange=${(event) => {
+              pick(event.target.files);
+              event.target.value = ''; // so the same file can be chosen again
+            }}
+          />
+        </p>
+        <p id="font-file-help">
+          <small>Supports .bdf, .pcf, .pcf.gz, .otb, and .tar / .tar.gz font packages.</small>
+        </p>
+        <p><button type="button" onClick=${onSample}>Load sample 8×16 BDF</button></p>
+      </fieldset>
+
+      <details>
+        <summary>Options</summary>
+        <fieldset disabled=${busy}>
+          <legend>Conversion options</legend>
+          <p>
+            <${Select}
+              label="Outlines"
+              value=${options.outlines}
+              options=${[['merged', 'Merged outlines (fewer points, no seams)'], ['squares', 'Per-pixel squares']]}
+              onChange=${setOption('outlines')}
+            />
+          </p>
+          <p>
+            <${Select}
+              label="Glyph range"
+              value=${options.range}
+              options=${Object.entries(GLYPH_RANGES).map(([id, { label }]) => [id, label])}
+              onChange=${setOption('range')}
+            />
+          </p>
+          <p>
+            <label>
+              Family name${' '}
+              <input
+                type="text"
+                placeholder="(auto from font)"
+                value=${options.name}
+                onInput=${(event) => setOption('name')(event.target.value)}
+              />
+            </label>
+          </p>
+          ${canReconvert && html`
+            <p><button type="button" onClick=${onReconvert}>Re-convert with these options</button></p>
+          `}
+        </fieldset>
+      </details>
+    </form>
+  `;
+}
+
+function ArchiveContents({ entries, activePath, busy, onSelect }) {
+  return html`
+    <section aria-labelledby="archive-heading">
+      <h3 id="archive-heading">Archive contents (${entries.length} fonts)</h3>
+      <ul>
+        ${entries.map((entry) => html`
+          <li key=${entry.path}>
+            <button
+              type="button"
+              disabled=${busy}
+              aria-pressed=${entry.path === activePath}
+              onClick=${() => onSelect(entry)}
+            >${entry.name}</button>
+          </li>
+        `)}
+      </ul>
+    </section>
+  `;
+}
+
+function Downloads({ result }) {
+  const { files, fileName } = result;
+  const rows = [
+    { ext: 'woff2', type: 'font/woff2', use: 'Websites' },
+    { ext: 'otf', type: 'font/otf', use: 'Desktop apps that need scalable outlines' },
+    { ext: 'otb', type: 'font/otf', use: 'Linux terminals and desktop apps' },
+  ];
+  return html`
+    <table>
+      <caption>Downloads</caption>
+      <thead>
+        <tr><th scope="col">Format</th><th scope="col">Best for</th><th scope="col">Size</th><th scope="col">File</th></tr>
+      </thead>
+      <tbody>
+        ${rows.map(({ ext, type, use }) => html`
+          <tr key=${ext}>
+            <th scope="row"><code>.${ext}</code></th>
+            <td>${use}</td>
+            <td>${files[ext] ? formatBytes(files[ext].length) : 'Unavailable'}</td>
+            <td>
+              <button
+                type="button"
+                disabled=${!files[ext]}
+                onClick=${() => downloadFile(files[ext], `${fileName}.${ext}`, type)}
+              >Download .${ext}</button>
+            </td>
+          </tr>
+        `)}
+      </tbody>
+    </table>
+  `;
+}
+
+function LivePreview({ result }) {
+  const [multiple, setMultiple] = useState(2);
+  const [smoothing, setSmoothing] = useState(false);
+  const [text, setText] = useState(DEFAULT_PREVIEW_TEXT);
+
+  // The only inline style on the page: the preview has to show the converted
+  // font at an exact multiple of its native size.
+  const previewStyle = {
+    fontFamily: `'${result.previewFamily}', monospace`,
+    fontSize: `${result.pixelSize * multiple}px`,
+    WebkitFontSmoothing: smoothing ? 'antialiased' : 'none',
+  };
+
+  return html`
+    <details open>
+      <summary>Live preview</summary>
+      <p>
+        <${Select}
+          label="Size"
+          value=${multiple}
+          options=${sizeOptions(result.pixelSize)}
+          onChange=${(value) => setMultiple(Number(value))}
+        />${' '}
+        <label>
+          <input type="checkbox" checked=${smoothing} onChange=${(event) => setSmoothing(event.target.checked)} />
+          ${' '}Font smoothing (macOS only)
+        </label>
+      </p>
+      <p>
+        <textarea
+          aria-label="Preview text"
+          rows="5"
+          cols="50"
+          spellcheck="false"
+          value=${text}
+          onInput=${(event) => setText(event.target.value)}
+          style=${previewStyle}
+        ></textarea>
+      </p>
+    </details>
+  `;
+}
+
+function CssGenerator({ result }) {
+  const [mode, setMode] = useState('url');
+  const [folder, setFolder] = useState('./fonts/');
+  const [multiple, setMultiple] = useState(1);
+
+  const { css, shortCss } = useMemo(() => {
+    const [ext, format, bytes] = result.files.woff2
+      ? ['woff2', 'woff2', result.files.woff2]
+      : ['otf', 'opentype', result.files.otf];
+    const cssFor = (url) => createFontCss({
+      family: result.familyName,
+      source: `url('${url}') format('${format}')`,
+      nativeSize: result.pixelSize,
+      multiple,
+    });
+
+    if (mode === 'url') {
+      const path = folder === '' || folder.endsWith('/') ? folder : `${folder}/`;
+      const css = cssFor(`${path}${result.fileName}.${ext}`);
+      return { css, shortCss: css };
+    }
+    const base64 = bytesToBase64(bytes);
+    const prefix = `data:font/${ext};base64,`;
+    return {
+      css: cssFor(prefix + base64),
+      shortCss: cssFor(`${prefix}${base64.slice(0, 48)}...[${base64.length} chars]...`),
+    };
+  }, [result, mode, folder, multiple]);
+
+  return html`
+    <details>
+      <summary>Web CSS</summary>
+      <p>
+        <${Select}
+          label="Source"
+          value=${mode}
+          options=${[['url', 'External font file'], ['base64', 'Inline Base64 data URI']]}
+          onChange=${setMode}
+        />${' '}
+        ${mode === 'url' && html`
+          <label>
+            Folder${' '}
+            <input type="text" value=${folder} onInput=${(event) => setFolder(event.target.value)} />
+          </label>
+        `}${' '}
+        <${Select}
+          label="Size"
+          value=${multiple}
+          options=${sizeOptions(result.pixelSize)}
+          onChange=${(value) => setMultiple(Number(value))}
+        />
+      </p>
+      <${CodeBlock} caption=${`${result.fileName}.css`} code=${shortCss} copyText=${css} />
+      <p>
+        <button type="button" onClick=${() => downloadFile(css, `${result.fileName}.css`, 'text/css')}>
+          Download .css (${formatBytes(new Blob([css]).size)})
+        </button>
+      </p>
+    </details>
+  `;
+}
+
+/** Draws a glyph's pixels, traced outline, corner points, and baseline as SVG. */
+function GlyphDrawing({ glyph, result, label }) {
+  const { bbx, bitmap, contours, dwidth } = glyph;
+  const cell = 16;
+  const margin = 1;
+
+  // View box in pixels, with y pointing down and the baseline at y = 0.
+  const left = Math.min(0, bbx.x) - margin;
+  const right = Math.max(dwidth, bbx.x + bbx.w, 1) + margin;
+  const top = -Math.max(result.ascent, bbx.y + bbx.h) - margin;
+  const bottom = Math.max(result.descent, -bbx.y) + margin;
+
+  const points = contours.map((contour) => contour.map(([x, y]) => [x / result.scale, -y / result.scale]));
+  const outline = points.map((contour) => `M${contour.map((point) => point.join(' ')).join('L')}Z`).join('');
+
+  return html`
+    <svg
+      role="img"
+      aria-label=${label}
+      width=${(right - left) * cell}
+      height=${(bottom - top) * cell}
+      viewBox=${`${left} ${top} ${right - left} ${bottom - top}`}
+    >
+      <g data-layer="pixels" fill="currentColor" fill-opacity="0.2">
+        ${bitmap.flatMap((pixels, row) => Array.from(pixels, (filled, col) => filled === 1 && html`
+          <rect x=${bbx.x + col + 0.05} y=${row - bbx.y - bbx.h + 0.05} width="0.9" height="0.9" />
+        `))}
+      </g>
+      <line
+        data-layer="baseline"
+        x1=${left} x2=${right} y1="0" y2="0"
+        stroke="currentColor" stroke-width="0.06" stroke-dasharray="0.3 0.2"
+      />
+      <path data-layer="outline" d=${outline} fill="none" stroke="currentColor" stroke-width="0.1" />
+      <g data-layer="points" fill="currentColor">
+        ${points.flat().map(([x, y]) => html`<circle cx=${x} cy=${y} r="0.16" />`)}
+      </g>
+    </svg>
+  `;
+}
+
+const INSPECTOR_LIMIT = 256;
+
+function glyphLabel(codepoint) {
+  if (codepoint === 32) return 'space';
+  return isPrintable(codepoint) ? String.fromCodePoint(codepoint) : '·';
+}
+
+function GlyphInspector({ result }) {
+  const [codepoint, setCodepoint] = useState(65);
+  const glyph = result.glyphs.find((g) => g.codepoint === codepoint) || result.glyphs[0];
+  const pointCount = glyph.contours.reduce((total, contour) => total + contour.length, 0);
+  const character = isPrintable(glyph.codepoint) ? ` “${String.fromCodePoint(glyph.codepoint)}”` : '';
+  const title = `${formatCodepoint(glyph.codepoint)}${character}`;
+  const shown = result.glyphs.slice(0, INSPECTOR_LIMIT);
+
+  return html`
+    <details>
+      <summary>Glyph inspector</summary>
+      <figure>
+        <${GlyphDrawing} glyph=${glyph} result=${result} label=${`Pixels and traced outline of ${title}`} />
+        <figcaption>
+          <strong>${title}</strong>: ${glyph.bbx.w}×${glyph.bbx.h} pixels, contours: ${glyph.contours.length},
+          ${' '}points: ${pointCount}. Shaded squares are the bitmap, the solid line is the traced outline, dots are its
+          corner points, and the dashed line is the baseline.
+        </figcaption>
+      </figure>
+      <fieldset>
+        <legend>Choose a glyph (showing ${shown.length} of ${result.glyphs.length})</legend>
+        ${shown.map((g) => html`
+          <button
+            key=${g.codepoint}
+            type="button"
+            aria-pressed=${g === glyph}
+            title=${formatCodepoint(g.codepoint)}
+            onClick=${() => setCodepoint(g.codepoint)}
+          >${glyphLabel(g.codepoint)}</button>
+        `)}
+      </fieldset>
+    </details>
+  `;
+}
+
+function ConvertedFont({ result }) {
+  return html`
+    <section aria-labelledby="result-heading">
+      <h2 id="result-heading">Converted font</h2>
+      <p>
+        <strong>${result.familyName}</strong>: ${result.pixelSize}px native size, ${result.glyphs.length} glyphs,
+        converted in ${result.elapsedMs} ms.
+      </p>
+      <${Downloads} result=${result} />
+      <${LivePreview} result=${result} />
+      <${CssGenerator} result=${result} />
+      <${GlyphInspector} result=${result} />
+    </section>
+  `;
+}
+
+function WebsiteGuide({ family, fileName, pixelSize }) {
+  const css = createFontCss({
+    family,
+    source: `url('./fonts/${fileName}.woff2') format('woff2')`,
+    nativeSize: pixelSize,
+  });
+  return html`
+    <section id="website" aria-labelledby="website-heading">
+      <h2 id="website-heading">Use the font on a website</h2>
+      <p>
+        Download the <code>.woff2</code> file and put it in your project's <code>fonts/</code> folder. Set${' '}
+        <code>font-size</code> to the font's native height (<strong>${pixelSize}px</strong>) or a whole multiple of it,
+        such as ${pixelSize * 2}px or ${pixelSize * 3}px. At any other size the edges fall between screen pixels and blur;
+        ${' '}<a href="#scaling">the scaling section</a> explains why.
+      </p>
+      <h3>1. Add the font to your CSS</h3>
+      <${CodeBlock} caption="styles.css" code=${css} />
+      <h3>2. Apply the class in your HTML</h3>
+      <${CodeBlock} caption="index.html" code=${`<p class="pixel-text">Crisp ${pixelSize}px bitmap text in the browser!</p>`} />
+    </section>
+  `;
+}
+
+function LinuxGuide({ family, fileName, pixelSize }) {
+  const pointSize = Math.round(pixelSize * 0.75 * 10) / 10; // at 96 DPI
+
+  const install = `mkdir -p ~/.local/share/fonts/bitmap
+cp ~/Downloads/${fileName}.otb ~/.local/share/fonts/bitmap/
+fc-cache -fv`;
+
+  const verify = `mkdir -p ~/.config/fontconfig/conf.d
+# Save the XML above as ~/.config/fontconfig/conf.d/10-bitmap.conf, then run:
+fc-cache -fv
+fc-list | grep -i "${family}"`;
+
+  const terminals = `# Foot (~/.config/foot/foot.ini)
+font=${family}:pixelsize=${pixelSize}
+
+# Alacritty (~/.config/alacritty/alacritty.toml)
+[font]
+normal = { family = "${family}", style = "Regular" }
+size = ${pointSize} # ${pixelSize}px at 96 DPI`;
+
+  const kitty = `# ~/.config/kitty/kitty.conf
+font_family      ${family}
+font_size        ${pointSize} # points: ${pixelSize}px at 96 DPI`;
+
+  return html`
+    <section id="linux" aria-labelledby="linux-heading">
+      <h2 id="linux-heading">Use the font on Linux</h2>
+      <p>
+        Pango 1.44 and later (used by GTK apps) no longer supports <code>.bdf</code> and <code>.pcf</code> fonts. The
+        ${' '}<code>.otb</code> file holds the same pixels in a container that current software still reads.
+      </p>
+      <h3>1. Install the font and rebuild the font cache</h3>
+      <${CodeBlock} caption="Terminal" code=${install} />
+      <h3>2. Allow bitmap fonts in Fontconfig, if they are hidden</h3>
+      <p>
+        Some distributions ship a Fontconfig rule that hides bitmap fonts. This override allows them for your user
+        without touching system files.
+      </p>
+      <${CodeBlock} caption="~/.config/fontconfig/conf.d/10-bitmap.conf" code=${FONTCONFIG_XML} />
+      <${CodeBlock} caption="Terminal" code=${verify} />
+      <h3>3. Configure your terminal emulator</h3>
+      <${CodeBlock} caption="Foot and Alacritty" code=${terminals} />
+      <p>
+        <strong>Kitty</strong> does not support bitmap fonts. Install the <code>.otf</code> file there instead of the
+        ${' '}<code>.otb</code>, since both share one family name.
+      </p>
+      <${CodeBlock} caption="Kitty" code=${kitty} />
+    </section>
+  `;
+}
+
+const FONT_FILE = /\.(bdf|pcf|pcf\.gz|otb)$/i;
+
+function App() {
+  const [encoderStatus, setEncoderStatus] = useState('Loading…');
+  const [options, setOptions] = useState({ outlines: 'merged', range: 'all', name: '' });
+  const [archive, setArchive] = useState([]);
+  const [source, setSource] = useState(null);
+  const [progress, setProgress] = useState(null);
+  const [error, setError] = useState('');
+  const [result, setResult] = useState(null);
+  const currentFontFace = useRef(null);
+  const busy = progress !== null;
+
+  useEffect(() => {
+    woff2Encoder.then((compress) => setEncoderStatus(compress ? 'Ready' : 'Unavailable (.otf and .otb only)'));
+  }, []);
+
+  /** Runs a task, showing its progress and catching its errors. */
+  const run = async (task) => {
+    setError('');
+    setProgress({ percent: 0, label: 'Starting…' });
+    try {
+      await task();
+    } catch (err) {
+      setError(err?.message || String(err));
+    } finally {
+      setProgress(null);
+    }
+  };
+
+  const convert = async (nextSource) => {
+    setSource(nextSource);
+    const converted = await convertFont(nextSource, options, setProgress);
+    if (currentFontFace.current) document.fonts.delete(currentFontFace.current);
+    document.fonts.add(converted.fontFace);
+    currentFontFace.current = converted.fontFace;
+    setResult(converted);
+  };
+
+  const open = async (name, bytes) => {
+    setArchive([]);
+    const data = await gunzip(bytes);
+    if (!isTar(data)) return convert({ name, path: name, data });
+
+    const entries = readTar(data).filter((entry) => FONT_FILE.test(entry.name));
+    if (!entries.length) {
+      throw new Error('No .bdf, .pcf, .pcf.gz, or .otb fonts were found inside this TAR archive.');
+    }
+    setArchive(entries);
+    return convert(entries[0]);
+  };
+
+  const guideProps = {
+    family: result?.familyName ?? 'MyBitmapFont',
+    fileName: result?.fileName ?? 'myfont',
+    pixelSize: result?.pixelSize ?? 16,
+  };
+
+  return html`
+    <section id="convert" aria-labelledby="convert-heading">
+      <h2 id="convert-heading">Convert a font</h2>
+      <${FontPicker}
+        busy=${busy}
+        canReconvert=${source !== null}
+        options=${options}
+        onOptions=${setOptions}
+        onFile=${(file) => run(async () => open(file.name, new Uint8Array(await file.arrayBuffer())))}
+        onSample=${() => run(() => open('vga8x16-sample.bdf', createSampleBDF()))}
+        onReconvert=${() => run(() => convert(source))}
+      />
+      <p role="status">WOFF2 encoder: <strong>${encoderStatus}</strong></p>
+      ${archive.length > 1 && html`
+        <${ArchiveContents}
+          entries=${archive}
+          activePath=${source?.path}
+          busy=${busy}
+          onSelect=${(entry) => run(() => convert(entry))}
+        />
+      `}
+      ${busy && html`
+        <p>
+          <label>${progress.label} <progress max="100" value=${progress.percent}>${progress.percent}%</progress></label>
+        </p>
+      `}
+      ${error && html`<p role="alert"><strong>Error:</strong> ${error}</p>`}
+    </section>
+    ${result && html`<${ConvertedFont} result=${result} />`}
+    <${WebsiteGuide} ...${guideProps} />
+    <${LinuxGuide} ...${guideProps} />
+  `;
+}
+
+render(html`<${App} />`, document.getElementById('app'));
+  </script>
+</body>
+</html>
