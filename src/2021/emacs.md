@@ -28,7 +28,7 @@ So the main reasons I was interested in Emacs, was the fully featured
 graphical user interface which was extremely flexible, The ability to
 use Emacs for much more than just text editing, It can do that too but it can do a lot of other things rather well and so can be used as a sort of 
 integrated development enviroment for everything 
-[My time using godot](gui-in-godot.html) made me realize how nice of a experience that is,
+[My time using godot](godot.html) made me realize how nice of a experience that is,
 And of course since I like bringing pain onto myself, I decided to forgo [Doom Emacs](https://github.com/hlissner/doom-emacs) and do a from scratch configuration.
 
 If you are starting out with Emacs, I recommend starting with DOOM,
