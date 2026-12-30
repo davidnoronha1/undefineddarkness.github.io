@@ -1,10 +1,13 @@
 // 3D model viewer (<model-viewer> custom element), used by the portfolio.
+// An <img> child is the poster: it covers the canvas (and swallows input)
+// until the model has rendered, and stays put if loading fails.
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { DRACOLoader } from "three/examples/jsm/loaders/DRACOLoader.js";
 
 export class ModelViewer extends HTMLElement {
   private container: HTMLDivElement;
+  private poster: HTMLSlotElement;
 
   private scene!: THREE.Scene;
   private camera!: THREE.OrthographicCamera;
@@ -37,7 +40,11 @@ export class ModelViewer extends HTMLElement {
     this.attachShadow({ mode: "open" });
     this.container = document.createElement("div");
     this.container.style.position = "relative";
-    this.shadowRoot!.appendChild(this.container);
+    this.poster = document.createElement("slot");
+    this.poster.style.cssText = "display:block;position:absolute;inset:0;overflow:hidden;transition:opacity .3s";
+    const style = document.createElement("style");
+    style.textContent = ":host{position:relative}";
+    this.shadowRoot!.append(style, this.container, this.poster);
 
     // Interaction state
     this.rotation = new THREE.Quaternion();
@@ -169,6 +176,10 @@ export class ModelViewer extends HTMLElement {
         this.pivotGroup.scale.setScalar(this.scaleFactor);
         this.pivotGroup.position.copy(this.position);
 
+        // Draw the model before revealing the canvas, so there's no blank frame.
+        this.renderer.render(this.scene, this.camera);
+        this.poster.style.opacity = "0";
+        this.poster.style.pointerEvents = "none";
       },
       undefined,
       (error) => {
